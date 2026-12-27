@@ -29,6 +29,7 @@ static LONG_PTR style;
 static PWSTR picked;
 static UINT_PTR sleepTimer;
 static ULONGLONG sleepUntil;
+static int endTimer;
 static int actions[64];
 static unsigned head, tail;
 
@@ -76,6 +77,11 @@ static void timer(int minutes) {
         if (sleepTimer) sleepUntil=GetTickCount64()+60000ULL*minutes;
     }
 }
+// Blood owns the track boundary. The tray owns wall-clock timers.
+void bl_end_timer(int32_t mode) {
+    endTimer=mode;
+    if (mode==2) timer(0);
+}
 static void menu(void) {
     HMENU m=CreatePopupMenu();
     if (!m) return;
@@ -92,6 +98,11 @@ static void menu(void) {
         unsigned left=(unsigned)(sleepUntil>now ? (sleepUntil-now+59999)/60000 : 0);
         swprintf_s(text,80,L"Sleep timer (%u min left)",left);
         AppendMenuW(t,MF_STRING,200,L"Cancel timer");
+        AppendMenuW(t,MF_SEPARATOR,0,NULL);
+    }
+    if (endTimer) {
+        if (endTimer==2) wcscpy_s(text,80,L"Sleep timer (end of track)");
+        AppendMenuW(t,MF_STRING,endTimer==2?44:43,endTimer==2?L"Cancel end-of-track timer":L"Stop after this track");
         AppendMenuW(t,MF_SEPARATOR,0,NULL);
     }
     AppendMenuW(t,MF_STRING,215,L"15 minutes");
@@ -111,7 +122,10 @@ static void menu(void) {
     if (c==100) show();
     else if (c==101 && inTray) ShowWindow(window,SW_HIDE);
     else if (c==102) PostMessageW(window,WM_CLOSE,0,0);
-    else if (c>=200) timer((int)c-200);
+    else if (c>=200) {
+        if (endTimer==2) post(44);
+        timer((int)c-200);
+    }
     else if (c) { if (c==41) show(); post((int)c); }
 }
 static void cleanup(void) {

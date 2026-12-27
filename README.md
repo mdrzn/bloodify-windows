@@ -30,6 +30,35 @@ The built-in player includes a ten-band equalizer, lyrics when available, and fo
 
 *These screenshots were rendered by the Windows build with Bloodify’s fictional library.*
 
+## Customization on this branch
+
+These options are in the source build after preview 1. Open **Settings → Customize** with **Ctrl+,** and the **Customize** button. Everything starts off, including on an upgrade. **Reset to defaults** restores the original player and keeps your local bookmarks and lyric timings.
+
+![Windows customization page with the Mocha theme](docs/windows-customize.png)
+
+### Playback
+
+- **Waveform seek bar** moves the controls to the left. Hover for a time, click to jump, or drag and release to seek. Enable **Solid waveform** to connect the bars.
+- **A–B loop** uses **B** three times to set the start, set the end and clear the loop. Leave at least half a second between the points. Seeking outside the loop clears it. You can also use **Ctrl+K**.
+- **End-of-track timer** adds **Stop after this track** to the tray timer, the command palette and the current track’s context menu. It overrides repeat. Choosing another track cancels the timer.
+- **Lyrics timing** adds 100 ms steps to synchronized lyrics. Positive values delay the text. Click the offset to reset it for this track. Timing also affects where a click on a line takes you.
+
+![Waveform and seek position for a local stereo test file](docs/windows-wave.png)
+
+The waveform uses actual audio levels. A background worker scans the current local file up to one hour long. For longer files and built-in Spotify playback, the player fills the waveform as it plays. Unmeasured regions stay flat and seekable. Soloist supplies no audio levels, so its timeline stays flat. The overview lives in memory for the current play and does not request another stream.
+
+### Library
+
+- **Local bookmarks** adds a right-click action for selected tracks. Open **Bookmarks** in the sidebar or press **Ctrl+5**. These entries are stored in the Windows profile, independently of Spotify likes and playlists.
+- **Check for duplicates** checks repeated selections and known playlist membership. A mixed batch asks before adding only the new tracks. The check is limited to loaded rows and available membership results.
+- **Copy selected tracks** puts Spotify track links on the clipboard with **Ctrl+C**. **Ctrl+Shift+C** copies artists and titles, including local tracks. Links never include local file paths.
+
+### Appearance
+
+Choose Blood, Mint, Nord, Mocha, Amber or Mono. You can override the accent with a bright hex color such as `#72E4B7`. Clear the field to use the theme color again. Other switches reduce row height, hide row artwork, change titles to Geist, tint the player from the current album or enlarge the artwork in the floating player.
+
+These are native Windows features inspired by [Spotifast](https://spotifast.rocks/using-spotifast/), [Spicetify extensions](https://spicetify.app/docs/customization/extensions) and [Waveform Seekbar](https://github.com/Konsl/spicetify-extensions/tree/main/playback-bar-waveform). Bloodify does not load Spotify CSS themes or JavaScript extensions.
+
 ## Keyboard shortcuts
 
 | Keys | Action |

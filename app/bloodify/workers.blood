@@ -6,10 +6,10 @@ pub struct Pic { pub want: Want, pub pixels: Vec<u8>, pub side: u32, pub tokens:
 pub enum Painted { Here(Pic), Missing(Want) }
 
 /// What the two workers do: pictures, and the files on this PC.
-pub enum Chore { Paint(Want), Files(ToFiles), Rest }
+pub enum Chore { Overview { ticket: u64, path: str }, Paint(Want), Files(ToFiles), Rest }
 
 /// A worker. It ends when its inbox closes.
-pub fn work_on(dir: str, made_up: str, inbox: std.sync.Channel<Chore>, out: std.sync.Channel<Painted>, news: std.sync.Channel<News>, wake: () -> ()) needs { librespot.Web, librespot.Journal, std.sys.Fs, std.tasks.Tasks, MacAny } {
+pub fn work_on(ring: std.sync.Mutex<Ring>, dir: str, made_up: str, inbox: std.sync.Channel<Chore>, out: std.sync.Channel<Painted>, news: std.sync.Channel<News>, wake: () -> ()) needs { librespot.Web, librespot.Journal, std.sys.Fs, std.tasks.Tasks, MacAny, sound.Mac } {
     let busy = false
     loop {
         // After a burst of pictures what they needed goes back to macOS.
@@ -19,6 +19,7 @@ pub fn work_on(dir: str, made_up: str, inbox: std.sync.Channel<Chore>, out: std.
         if move got is .Some(c) {
             busy = true
             match move c {
+                .Overview { ticket, path } => scan_local(ticket, path, ring) ?? {}
                 .Paint(w) => {
                     let made = try { paint(dir, made_up, w)? } catch { NoPicture {} => Painted.Missing(w.clone()) }
                     let _ = out.try_send(made)

@@ -1,0 +1,214 @@
+/// Optional controls. Keep the switches separate from the user's saved tracks and lyric timings.
+namespace bloodify
+
+@derive(std.Json)
+pub struct Custom {
+    pub theme: u64 = 0
+    pub accent: u32 = 0
+    pub solid_wave: bool = false
+    pub wave: bool = false
+    pub loop_ab: bool = false
+    pub sleep_end: bool = false
+    pub sync_words: bool = false
+    pub bookmarks: bool = false
+    pub check_add: bool = false
+    pub copy_many: bool = false
+    pub compact: bool = false
+    pub poster: bool = false
+    pub art_color: bool = false
+    pub plain_titles: bool = false
+    pub hide_art: bool = false
+}
+
+@derive(Copy, Eq)
+pub enum Feature { Wave, SolidWave, LoopAB, SleepEnd, SyncWords, Bookmarks, CheckAdd, CopyMany, Compact, Poster, ArtColor, PlainTitles, HideArt, Reset }
+
+@derive(std.Json)
+pub struct Timing { pub uri: str, pub ms: i64 }
+
+pub fn State.customize(mut s: State, f: Feature) {
+    match f {
+        .Wave => s.mods.wave = !s.mods.wave
+        .SolidWave => s.mods.solid_wave = !s.mods.solid_wave
+        .LoopAB => s.mods.loop_ab = !s.mods.loop_ab
+        .SleepEnd => s.mods.sleep_end = !s.mods.sleep_end
+        .SyncWords => s.mods.sync_words = !s.mods.sync_words
+        .Bookmarks => s.mods.bookmarks = !s.mods.bookmarks
+        .CheckAdd => s.mods.check_add = !s.mods.check_add
+        .CopyMany => s.mods.copy_many = !s.mods.copy_many
+        .Compact => s.mods.compact = !s.mods.compact
+        .Poster => s.mods.poster = !s.mods.poster
+        .ArtColor => s.mods.art_color = !s.mods.art_color
+        .PlainTitles => s.mods.plain_titles = !s.mods.plain_titles
+        .HideArt => s.mods.hide_art = !s.mods.hide_art
+        .Reset => { s.mods = Custom {}; s.accent_input = "" }
+    }
+    if f is .Bookmarks | .Reset {
+        s.side_scroll = std.f32.min(s.side_scroll, s.side_most())
+    }
+    if !s.mods.wave {
+        s.play.wave = Envelope {}
+        s.play.hover = .None
+    }
+    let stopped = s.suppress_next()
+    if !s.mods.loop_ab { s.play.a = .None; s.play.b = .None }
+    if !s.mods.sleep_end { s.play.end_here = false }
+    if stopped && !s.suppress_next() && s.playing != 0 { s.prepare() }
+}
+
+fn State.suppress_next(s: State) -> bool { s.play.end_here || s.play.b is .Some(_) }
+
+fn State.end_after(mut s: State, on: bool, mut cmds: ui.Cmds<Msg>) {
+    if !s.mods.sleep_end || s.playing == 0 || s.play.song is .None { return }
+    s.play.end_here = on
+    if on { s.play.a = .None; s.play.b = .None }
+    s.prepare()
+    s.say(if on { "Playback will stop after this track" } else { "End-of-track timer cancelled" }, .Plain, mut cmds)
+}
+
+/// Each playing has its own markers. A new play, including gapless advance, always starts with none.
+fn State.mark_loop(mut s: State, mut cmds: ui.Cmds<Msg>) {
+    if !s.mods.loop_ab || s.playing == 0 || s.play.loading || s.play.song is .None { return }
+    let ms = s.play.at_ms
+    if s.play.b is .Some(_) {
+        s.play.a = .None
+        s.play.b = .None
+        s.prepare()
+        s.say("Loop cleared", .Plain, mut cmds)
+    } else if s.play.a is .Some(a) && ms > a {
+        if ms - a < 500 { s.say("Choose an end at least 0.5 seconds after A", .Plain, mut cmds); return }
+        s.play.end_here = false
+        s.play.b = .Some(ms)
+        s.prepare()
+        s.seek(a)
+        s.say("Looping ${clock(a)} – ${clock(ms)}", .Plain, mut cmds)
+    } else {
+        s.play.a = .Some(ms)
+        s.say("A at ${clock(ms)}. Press B to set the end.", .Plain, mut cmds)
+    }
+}
+
+fn State.offset(s: State) -> i64 {
+    if s.mods.sync_words && s.song_now() is .Some(x) {
+        for t in s.timings { if t.uri == x.uri { return t.ms } }
+    }
+    0
+}
+
+fn State.adjust_words(mut s: State, delta: i64) {
+    if !s.mods.sync_words || !(s.words is .Timed(_)) { return }
+    let .Some(x) = s.song_now() else { return }
+    let uri = x.uri.clone()
+    let ms = if delta == 0 { 0 } else { std.num.clamp(s.offset() + delta, -10000, 10000) }
+    s.timings.retain { t => t.uri != uri }
+    if ms != 0 { s.timings.push(Timing { uri, ms }) }
+    s.words_off = .None
+}
+
+/// Positive values delay a line. Clicking that line applies the same delay in the other direction.
+fn State.lyric_time(s: State) -> u64 { std.num.max(0i64, s.play.at_ms.to_i64() - s.offset()).to_u64() }
+fn State.lyric_seek(s: State, ms: u64) -> u64 {
+    if !s.mods.sync_words { return ms }
+    let at = std.num.max(0i64, ms.to_i64() + s.offset()).to_u64()
+    if s.song_now() is .Some(x) && x.ms != 0 { std.num.min(at, x.ms) } else { at }
+}
+
+pub const BOOKMARKS: str = "bloodify:bookmarks"
+
+fn State.marked(s: State, n: u32) -> bool {
+    let uri = s.lib.songs.get(n).uri
+    s.marks.any({ x => x.uri == uri })
+}
+
+fn State.open_marks(mut s: State) {
+    let rows: Vec<Row> = []
+    for x in s.marks {
+        let n = s.lib.songs.find(x.uri) ?? s.lib.songs.put(x.clone())
+        rows.push(Row { song: n, mark: x.uri.clone() })
+    }
+    s.lib.fresh(List { uri: BOOKMARKS, name: "Bookmarks", by: "On this PC", rows, total: s.marks.len() })
+}
+
+fn State.bookmark(mut s: State, tracks: Vec<u32>, mut cmds: ui.Cmds<Msg>) {
+    if !s.mods.bookmarks || tracks.is_empty() { return }
+    let keys: Set<str> = Set.new()
+    for x in s.marks { keys.insert(x.uri.clone()) }
+    let drop = tracks.all({ n => keys.contains(s.lib.songs.get(n).uri) })
+    if drop {
+        let gone: Set<str> = Set.new()
+        for n in tracks { gone.insert(s.lib.songs.get(n).uri.clone()) }
+        s.marks.retain { x => !gone.contains(x.uri) }
+    } else {
+        for n in tracks {
+            let x = s.lib.songs.get(n)
+            if !keys.contains(x.uri) { s.marks.push(x.to_owned()); keys.insert(x.uri.clone()) }
+        }
+    }
+    if s.place is .List(u) && u == BOOKMARKS {
+        s.open_marks()
+        s.sel = Set.new()
+        s.cursor = .None
+        s.sift()
+        s.scroll_to(s.off())
+    }
+    s.say(if drop { "Removed from Bookmarks" } else { "Bookmarked on this PC" }, .Plain, mut cmds)
+}
+
+fn State.copy_tracks(mut s: State, tracks: Vec<u32>, links: bool, mut cmds: ui.Cmds<Msg>) {
+    if !s.mods.copy_many || tracks.is_empty() { return }
+    let lines: Vec<str> = []
+    for n in tracks {
+        let x = s.lib.songs.get(n)
+        if links {
+            if x.uri.starts_with("spotify:track:") { lines.push(link_of(x.uri)) }
+        } else { lines.push(if x.by.is_empty() { x.name.clone() } else { "${x.by} – ${x.name}" }) }
+    }
+    if lines.is_empty() { s.say("No Spotify track links in the selection", .Plain, mut cmds); return }
+    let text = std.text.join(lines, "\r\n")
+    if text.len() > 131072 { s.say("Select fewer tracks to copy", .Plain, mut cmds); return }
+    s.wishes.push(.Copy(text))
+    s.say("Copied ${lines.len()} of ${tracks.len()} tracks", .Plain, mut cmds)
+}
+
+fn State.loop_label(s: State) -> str {
+    if s.play.b is .Some(_) { "Clear A–B loop" } else if s.play.a is .Some(_) { "Set loop end B" } else { "Set loop start A" }
+}
+
+fn State.finish_track(mut s: State) {
+    s.play.end_here = false
+    s.playing = 0
+    s.play.at_ms = 0
+    s.play.loading = false
+    s.play.on = false
+    s.ready = .None
+    s.orders.push(.Stop)
+    s.stirs += 1
+}
+
+/// Check both the known playlist rows and repeats inside this selection.
+fn State.unique_tracks(s: State, uri: str, which: Vec<u32>) -> (Vec<u32>, u64) {
+    let have: Set<u32> = Set.new()
+    if s.lib.list(uri) is .Some(l) { for r in l.rows { have.insert(r.song) } }
+    let fresh: Vec<u32> = []
+    let skipped: u64 = 0
+    for n in which {
+        if s.lib.songs.get(n).is_local() { continue }
+        if have.contains(n) { skipped += 1 } else { fresh.push(n); have.insert(n) }
+    }
+    (fresh, skipped)
+}
+
+fn State.checked_add(mut s: State, uri: str, which: Vec<u32>, before: str, mut cmds: ui.Cmds<Msg>) {
+    let (fresh, skipped) = s.unique_tracks(uri, which)
+    s.confirm_new(uri, fresh, before, skipped, mut cmds)
+}
+
+fn State.confirm_new(mut s: State, uri: str, fresh: Vec<u32>, before: str, skipped: u64, mut cmds: ui.Cmds<Msg>) {
+    if fresh.is_empty() { s.say("No new tracks to add", .Plain, mut cmds); return }
+    if skipped > 0 {
+        s.close_all()
+        s.dialog = .Some(.Duplicates { list: uri.clone(), songs: fresh.clone(), before: before.clone(), skipped })
+        return
+    }
+    s.insert_tracks(uri, fresh, before, mut cmds)
+}

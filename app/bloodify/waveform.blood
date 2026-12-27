@@ -1,0 +1,98 @@
+/// A fixed-size in-memory overview. An empty bucket means we haven't heard that part yet.
+/// Only local files are read ahead. A stream contributes levels as the player writes to WASAPI.
+namespace bloodify
+
+const BUCKETS: u64 = 1024
+pub struct Envelope { pub peaks: Vec<f32> = [] }
+
+fn Envelope.add(mut w: Envelope, block: [f32], start: u64, frames: u64) {
+    if frames == 0 || start >= frames { return }
+    if w.peaks.is_empty() { w.peaks = Vec.filled(BUCKETS, -1.0) }
+    let at = start
+    let end = std.num.min(start + block.len() / 2, frames)
+    while at < end {
+        let i = at * BUCKETS / frames
+        let until = std.num.min(end, ((i + 1) * frames + BUCKETS - 1) / BUCKETS)
+        let power: f32 = 0.0
+        for k in (at - start) * 2..(until - start) * 2 {
+            let x = block[k]
+            power += x * x
+        }
+        let rms = std.f32.sqrt(power / ((until - at) * 2).to_f32())
+        w.peaks[i] = std.f32.max(w.peaks[i], std.f32.clamp(rms, 0.0, 1.0))
+        at = until
+    }
+}
+
+fn Envelope.level(w: Envelope, i: u64, bars: u64) -> f32 {
+    if w.peaks.is_empty() || bars == 0 || i >= bars { return -1.0 }
+    let peak = -1.0f32
+    for j in i * w.peaks.len() / bars..(i + 1) * w.peaks.len() / bars { peak = std.f32.max(peak, w.peaks[j]) }
+    peak
+}
+
+/// A ticket belongs to a single play. Seeking updates the source position, never the ticket.
+pub struct Overview {
+    pub ticket: u64 = 0
+    pub frames: u64 = 0
+    pub revision: u64 = 0
+    pub levels: Envelope = Envelope {}
+    pub complete: bool = false
+}
+
+fn Overview.write(mut w: Overview, ticket: u64, at: u64, samples: [f32]) {
+    if w.ticket == 0 || ticket != w.ticket || w.complete { return }
+    w.levels.add(samples, at, w.frames)
+    w.revision += 1
+}
+
+/// Read on the existing file worker. Stop promptly after a skip, on reset or at shutdown.
+fn scan_local(ticket: u64, path: str, ring: std.sync.Mutex<Ring>) needs { sound.Mac } fails { sound.Error } {
+    let frames = ring.with { mut r => if r.overview.ticket == ticket { r.overview.frames } else { 0 } }
+    if frames == 0 || frames > 44100 * 3600 { return }
+    let file = sound.File.open(path)?
+    defer file.close()
+    let wave = Envelope {}
+    let block: Vec<f32> = Vec.filled(16384, 0.0)
+    let at: u64 = 0
+    while at < frames {
+        if ring.with({ mut r => r.overview.ticket }) != ticket { return }
+        let n = file.read(mut block)?
+        if n == 0 { break }
+        wave.add(block[0..n * 2], at, frames)
+        at += n
+    }
+    if at == 0 { return }
+    ring.with { mut r =>
+        if r.overview.ticket == ticket {
+            r.overview.levels = wave.clone()
+            r.overview.complete = true
+            r.overview.revision += 1
+        }
+    }
+}
+
+fn State.overview(mut s: State, ring: std.sync.Mutex<Ring>, chores: std.sync.Channel<Chore>, mut watching: u64, mut revision: u64) -> bool {
+    if !s.mods.wave && watching == 0 { return false }
+    let duration = if s.song_now() is .Some(x) { x.ms } else { 0 }
+    let ticket = if s.mods.wave && duration > 0 && !s.solo.now { s.playing } else { 0 }
+    if watching != ticket {
+        watching = ticket
+        revision = 0
+        s.play.wave = Envelope {}
+        ring.with { mut r => r.overview = Overview { ticket, frames: std.num.min(duration, 86_400_000) * 441 / 10 } }
+        if ticket != 0 && s.song_now() is .Some(x) && x.is_local() {
+            let _ = chores.try_send(.Overview { ticket, path: x.uri.replace("file:", "") })
+        }
+    }
+    if ticket == 0 { return false }
+    let changed = false
+    ring.with { mut r =>
+        if r.overview.revision != revision {
+            revision = r.overview.revision
+            s.play.wave = r.overview.levels.clone()
+            changed = true
+        }
+    }
+    changed
+}

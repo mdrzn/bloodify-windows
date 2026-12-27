@@ -4,7 +4,7 @@ namespace bloodify
 pub fn draw(mut v: ui.View<Msg>, look: Look, s: State) {
     // Asked for so that the toolkit draws anew for every size, instead of laying out the old parts again.
     let _ = v.width()
-    v.stack("window", ui.Box { h: .Fill, style: v.style(ui.Style { bg: .Some(ink(BACK)) }) }) { v =>
+    v.stack("window", ui.Box { h: .Fill, style: v.style(ui.Style { bg: .Some(ink(s.skin().bg)) }) }) { v =>
         if s.who is .Out | .Waiting {
             draw_welcome(mut v, look, s)
         } else if s.mini {
@@ -27,7 +27,7 @@ pub fn draw(mut v: ui.View<Msg>, look: Look, s: State) {
                     }
                     // The lyrics glide by themselves.
                     if !again || (s.right is .Lyrics) || (s.words is .Loading) { draw_right(mut v, look, s) } else {
-                        let verse = if s.words is .Timed(vs) { verse_at(vs, s.play.at_ms) ?? 0 } else { 0 }
+                        let verse = if s.words is .Timed(vs) { verse_at(vs, s.lyric_time()) ?? 0 } else { 0 }
                         if v.begin_memo("right", stamp([all, 3, bits(s.right_scroll), if s.right is .Now { verse } else { 0 }])) is .Some(g) {
                             draw_right(mut v, look, s)
                             v.end_memo(move g)
@@ -91,20 +91,20 @@ fn draw_drop(mut v: ui.View<Msg>, key: str, size: f32) {
 }
 
 fn draw_welcome(mut v: ui.View<Msg>, look: Look, s: State) {
-    v.rect("light", ui.Box { h: .Fill, style: v.style(ui.Style { gradient: .Some(ui.Gradient { from: ink(0x3a0711), to: ink(BACK), vertical: true }) }) })
+    v.rect("light", ui.Box { h: .Fill, style: v.style(ui.Style { gradient: .Some(ui.Gradient { from: ink(0x3a0711), to: ink(s.skin().bg), vertical: true }) }) })
     v.col("in", ui.Box { h: .Fill, align: .Center, justify: .Center, gap: 0.0 }) { v =>
         draw_drop(mut v, "drop", 132.0)
         gap(mut v, "g", 22.0)
-        v.text("t", "Bloodify", v.style(ui.Style { color: .Some(ink(0xffffff)), font: ui.Font.aligned(68.0 * look.title, TITLES, .Center) }))
+        v.text("t", "Bloodify", v.style(ui.Style { color: .Some(ink(0xffffff)), font: ui.Font.aligned(68.0 * look.title, if s.mods.plain_titles { BOLD } else { TITLES }, .Center) }))
         gap(mut v, "g1", 10.0)
         let waiting = s.who is .Waiting
-        v.text("a", if !s.no_entry.is_empty() { s.no_entry } else if waiting { "Say yes on Spotify's page in your browser" } else { "Sign in to get your music" }, v.style(ui.Style { color: .Some(ink(if s.no_entry.is_empty() { TEXT } else { BRIGHT })), font: ui.Font.aligned(18.0, REGULAR, .Center) }))
+        v.text("a", if !s.no_entry.is_empty() { s.no_entry } else if waiting { "Say yes on Spotify's page in your browser" } else { "Sign in to get your music" }, v.style(ui.Style { color: .Some(ink(if s.no_entry.is_empty() { TEXT } else { s.skin().bright })), font: ui.Font.aligned(18.0, REGULAR, .Center) }))
         if !waiting && s.no_entry.is_empty() {
             gap(mut v, "gp", 6.0)
             v.text("p", "You'll need Spotify Premium", v.style(ui.Style { color: .Some(ink(DIM)), font: ui.Font.aligned(15.0, REGULAR, .Center) }))
         }
         gap(mut v, "g2", 30.0)
-        if waiting { spinner(mut v, "s", 44.0, ink(BLOOD)) } else { pill(mut v, "in", "Sign in with Spotify", "", true, .SignIn) }
+        if waiting { spinner(mut v, "s", 44.0, ink(s.skin().accent)) } else { pill(mut v, "in", "Sign in with Spotify", "", true, .SignIn) }
         gap(mut v, "g3", 14.0)
         if !waiting { words_button(mut v, "guest", "Play local files", type_of(14.5, REGULAR, DIM), .Guest) }
     }
@@ -143,6 +143,12 @@ fn keys(mut v: ui.View<Msg>, s: State) {
     v.key(ch('r'), none, .Repeat)
     v.key(ch('m'), none, .Mute)
     v.key(ch('a'), none, .AdderNow)
+    if s.mods.loop_ab { v.key(ch('b'), none, .LoopMark) }
+    if s.mods.bookmarks { v.key(ch('5'), cmd, .Go(.List(BOOKMARKS))) }
+    if s.mods.copy_many && !s.asking && !s.filtering && !s.side_find {
+        v.key(ch('c'), cmd, .CopySelected(true))
+        v.key(ch('c'), ui.Mods { cmd: true, shift: true }, .CopySelected(false))
+    }
     v.key(ch('f'), ui.Mods { cmd: true, ctrl: true }, .Fullscreen)
     if s.stage {
         v.key(ch('n'), none, .NextLook(true))

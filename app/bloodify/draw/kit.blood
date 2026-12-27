@@ -82,7 +82,7 @@ fn heart(mut v: ui.View<Msg>, look: Look, s: State, key: str, on: bool, box: f32
     let label: str = if on { "Unlike" } else { "Like" }
     v.stack(key, ui.Box { w: px(box), h: px(box) }) { v =>
         unseen(mut v, "b", label, ui.Style { corners: .Circle, bg: .Some(ui.Color.clear()), hover_bg: .Some(white(0.09)), pressed_bg: .Some(white(0.16)) }, msg)
-        sign(mut v, look, "i", if on { "heart" } else { "hollow" }, box, size, if on { if hot { BRIGHT } else { BLOOD } } else if hot { TEXT } else { DIM }, true)
+        sign(mut v, look, "i", if on { "heart" } else { "hollow" }, box, size, if on { if hot { s.skin().bright } else { s.skin().accent } } else if hot { TEXT } else { DIM }, true)
         v.decorative()
     }
     tip(mut v, label, hot)
@@ -104,7 +104,7 @@ fn State.window_stamp(s: State, look: Look) -> Vec<u64> {
 
 /// Whether parts of the window may be replayed: not while something is dragged, or a field is written in.
 fn State.replays(s: State) -> bool {
-    if s.side_find || s.filtering || s.grabbed != 0 || s.asking || (s.place is .Search) { return false }
+    if s.place is .Customize || s.side_find || s.filtering || s.grabbed != 0 || s.asking || (s.place is .Search) { return false }
     if s.drag is .Some(d) { !d.live } else { true }
 }
 
@@ -132,8 +132,8 @@ fn wide(mut v: ui.View<Msg>, text: str, st: ui.Style) -> f32 { std.f32.ceil(v.me
 
 /// What a sign needs to know of the window: whether the page rolls, and how many of the screen's pixels a point is.
 @derive(Copy)
-struct Way { still: bool, k: f32 }
-fn State.way(s: State) -> Way { Way { still: s.rolling, k: s.scale * s.zoom } }
+struct Way { still: bool, k: f32, accent: u32 = BLOOD }
+fn State.way(s: State) -> Way { Way { accent: s.skin().accent, still: s.rolling, k: s.scale * s.zoom } }
 /// The nearest length that is a whole number of pixels. A sign is drawn once for its size; stretched by a part of a pixel
 /// it would be blurred.
 fn Way.snap(w: Way, x: f32) -> f32 { if w.k > 0.0 { std.f32.round(x * w.k) / w.k } else { x } }
@@ -208,11 +208,11 @@ fn lamp(on: bool) -> Lamp { if on { .On } else { .Off } }
 fn switch(mut v: ui.View<Msg>, way: Way, key: str, name: str, label: str, lit: Lamp, box: f32, size: f32, move msg: Msg) {
     let on = lit is .On
     v.stack(key, ui.Box { w: px(box), h: px(box) }) { v =>
-        icon(mut v, way, "b", name, label, box, size, if on { BLOOD } else { DIM }, msg)
+        icon(mut v, way, "b", name, label, box, size, if on { way.accent } else { DIM }, msg)
         if on {
             v.col("dot", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .End, pad: ui.Insets { left: 0.0, top: 0.0, right: 0.0, bottom: 1.0 } }) { v =>
                 v.decorative()
-                v.rect("d", ui.Box { w: px(4.0), h: px(4.0), style: v.style(ui.Style { corners: .Circle, bg: .Some(ink(BLOOD)) }) })
+                v.rect("d", ui.Box { w: px(4.0), h: px(4.0), style: v.style(ui.Style { corners: .Circle, bg: .Some(ink(way.accent)) }) })
             }
         }
     }
@@ -287,7 +287,12 @@ fn cover(mut v: ui.View<Msg>, look: Look, key: str, url: str, name: str, size: f
 /// they are now, whatever `url` was when `uri` was told of.
 fn face(mut v: ui.View<Msg>, look: Look, s: State, uri: str, url: str, name: str, size: f32, radius: f32) {
     let now = if sort_of(uri) is .Playlist { look.covers.steady(uri, s.lib.art(uri, url), size > 128.0) } else { url.clone() }
-    cover(mut v, look, "c", now, name, size, radius)
+    if now == LIKED && (s.mods.theme != 0 || s.mods.accent != 0) {
+        v.stack("c", ui.Box { w: px(size), h: px(size), style: v.style(ui.Style { radius, gradient: .Some(ui.Gradient { from: ink(s.skin().bright), to: ink(s.skin().tint), vertical: true }) }) }) { v =>
+            v.decorative()
+            sign(mut v, look, "h", "heart", size, size * 0.42, 0xffffff, true)
+        }
+    } else { cover(mut v, look, "c", now, name, size, radius) }
 }
 
 /// A slider: a line with a round head that shows under the pointer. `at` is 0 to 1; `send` gets the same.
@@ -306,7 +311,7 @@ fn slider_held(mut v: ui.View<Msg>, way: Way, key: str, label: str, at: f32, w: 
         v.on_key(.Right, ui.Mods {}, send(std.f32.min(at + 0.05, 1.0), false))
         v.row("t", ui.Box { h: .Fill, align: .Center }) { v =>
             v.decorative()
-            v.rect("on", ui.Box { w: px(x), h: px(4.0), style: v.style(ui.Style { corners: .Capsule, bg: .Some(ink(if hot { BLOOD } else { TEXT })) }) })
+            v.rect("on", ui.Box { w: px(x), h: px(4.0), style: v.style(ui.Style { corners: .Capsule, bg: .Some(ink(if hot { way.accent } else { TEXT })) }) })
             v.rect("off", ui.Box { w: .Fill, h: px(4.0), style: v.style(ui.Style { corners: .Capsule, bg: .Some(white(0.16)) }) })
         }
         if hot {

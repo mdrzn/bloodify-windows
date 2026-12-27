@@ -81,7 +81,7 @@ pub fn Hands.pass(mut h: Hands, mut s: State, library: std.sync.Channel<ToLibrar
         match move a {
             .Folders(x) => { let _ = chores.try_send(.Files(.Folders(x))) }
             .Words(u) => if u.starts_with("file:") { let _ = chores.try_send(.Files(.Words(u))) } else { let _ = library.try_send(.Ask(.Words(u))) }
-            .List(u) => if u != LOCAL { let _ = library.try_send(.Ask(.List(u))) }
+            .List(u) => if u != LOCAL && u != BOOKMARKS { let _ = library.try_send(.Ask(.List(u))) }
             x => { let _ = library.try_send(.Ask(x)) }
         }
     }

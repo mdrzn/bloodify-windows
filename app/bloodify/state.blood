@@ -3,10 +3,10 @@
 namespace bloodify
 
 @derive(Eq)
-pub enum Place { Home, Search, List(str), Settings, Equalizer }
+pub enum Place { Home, Search, List(str), Settings, Customize, Equalizer }
 
 pub fn Place.key(p: Place) -> str {
-    match p { .Home => "home", .Search => "search", .Settings => "settings", .Equalizer => "equalizer", .List(u) => u.clone() }
+    match p { .Home => "home", .Search => "search", .Settings => "settings", .Customize => "customize", .Equalizer => "equalizer", .List(u) => u.clone() }
 }
 
 @derive(Copy, Eq)
@@ -26,6 +26,16 @@ pub enum Spot {
 }
 
 pub enum Msg {
+    Custom(Feature)
+    Theme(u64)
+    Accent(str)
+    LoopMark
+    LoopClear
+    EndAfter(bool)
+    AdjustWords(i64)
+    CopySelected(bool)
+    HoverTime(Option<f32>)
+    CancelSeek
     Nothing
     /// Once a second while a song is loading.
     Waited
@@ -161,7 +171,7 @@ pub enum Msg {
     SignOut
     Guest
     AddFolder
-    /// The folder with the person's own visuals, in the Finder.
+    /// The folder with the person's own visuals, in File Explorer.
     OwnVisuals
     /// Takes the kept songs off the disk.
     ClearSongs
@@ -177,7 +187,7 @@ pub enum Msg {
 
 /// What a menu does with the things it was opened on.
 @derive(Copy, Eq)
-pub enum Act { Play, PlayNext, InLine, Like, AddTo, Pin, OpenFolder, ArtistNo(u64), Remove, Album, Artist, Radio, CopyLink, Rename, DeleteList, Follow, PlayMixed, Unline, Reveal }
+pub enum Act { Bookmark, CopyTitles, CopyLinks, Timer, LoopMark, Play, PlayNext, InLine, Like, AddTo, Pin, OpenFolder, ArtistNo(u64), Remove, Album, Artist, Radio, CopyLink, Rename, DeleteList, Follow, PlayMixed, Unline, Reveal }
 
 pub struct Choice { pub label: str, pub symbol: str = "", pub act: Act, pub keys: str = "", pub line: bool = false, pub grave: bool = false, pub more: bool = false }
 
@@ -213,6 +223,7 @@ pub struct Adder {
 }
 
 pub enum Dialog {
+    Duplicates { list: str, songs: Vec<u32>, before: str, skipped: u64 }
     /// A new playlist, which gets `songs`.
     Make { name: str, songs: Vec<u32> }
     Words { list: str, name: str, about: str }
@@ -291,6 +302,11 @@ pub enum Who {
 }
 
 pub struct Play {
+    pub a: Option<u64> = .None
+    pub b: Option<u64> = .None
+    pub end_here: bool = false
+    pub hover: Option<f32> = .None
+    pub wave: Envelope = Envelope {}
     /// The song in the player, which may still be on its way.
     pub song: Option<u32> = .None
     pub on: bool = false
@@ -365,6 +381,10 @@ pub struct Slider { pub name: str, pub label: str, pub min: f32, pub max: f32, p
 pub const FROM_COVER: str = "~cover"
 
 pub struct State {
+    pub mods: Custom = Custom {}
+    pub accent_input: str = ""
+    pub timings: Vec<Timing> = []
+    pub marks: Vec<Song> = []
     pub mini: bool = false
     pub scrolling: Option<ScrollHold> = .None
     pub lib: Library = Library {}

@@ -55,6 +55,12 @@ fn commands(s: State) -> Vec<Hit> {
         Hit { label: "Settings", symbol: "gearshape.fill", keys: "⌘,", msg: .Go(.Settings) },
     ]
     if std.os.target_os() == 2 { all.push(Hit { label: "Mini player", symbol: "play.square", keys: "Ctrl+M", msg: .Mini }) }
+    if s.mods.loop_ab && s.playing != 0 {
+        all.push(Hit { label: s.loop_label(), symbol: "repeat", keys: "B", msg: .LoopMark })
+        if s.play.a is .Some(_) && s.play.b is .None { all.push(Hit { label: "Clear loop start", symbol: "xmark", msg: .LoopClear }) }
+    }
+    if s.mods.sleep_end && s.playing != 0 { all.push(Hit { label: if s.play.end_here { "Cancel end timer" } else { "Stop after this track" }, symbol: "pause.fill", msg: .EndAfter(!s.play.end_here) }) }
+    if s.mods.bookmarks { all.push(Hit { label: "Bookmarks", symbol: "pin.fill", keys: "Ctrl+5", msg: .Go(.List(BOOKMARKS)) }) }
     for h in mut all { h.keys = s.key_here(h.keys) }
     all
 }

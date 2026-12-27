@@ -2,6 +2,7 @@ namespace bloodify
 
 /// The same queue, progress control and playback commands as the large window.
 fn draw_mini(mut v: ui.View<Msg>, look: Look, s: State) {
+    if s.mods.poster { draw_poster(mut v, look, s); return }
     let width = std.f32.clamp(v.width(), 434.0, 492.0)
     let info = std.f32.max(50.0, width - 288.0)
     v.col("mini", ui.Box { w: px(width), h: px(92.0) }) { v =>
@@ -19,6 +20,40 @@ fn draw_mini(mut v: ui.View<Msg>, look: Look, s: State) {
             }
             draw_transport(mut v, look, s, 40.0)
             words_button(mut v, "big", "Esc", type_of(14.0, MEDIUM, DIM), .Mini)
+        }
+    }
+}
+
+fn draw_poster(mut v: ui.View<Msg>, look: Look, s: State) {
+    // Window managers can still report the full player's minimum during the resize.
+    let w = std.f32.clamp(v.width(), 300.0, 356.0)
+    let h = std.f32.clamp(v.height(), 360.0, 476.0)
+    let edge = std.f32.max(64.0, std.f32.min(w - 24.0, h - 144.0))
+    let bg = v.style(ui.Style { gradient: .Some(ui.Gradient { from: s.player_color(look), to: ink(s.skin().bg), vertical: true }) })
+    v.rect("tint", ui.Box { w: .Fill, h: .Fill, style: bg })
+    v.col("poster", ui.Box { w: px(w), h: px(h), align: .Center, justify: .Center }) { v =>
+        if s.song_now() is .Some(x) {
+            cover(mut v, look, "art", x.cover, x.album, edge, 9.0)
+        } else {
+            draw_drop(mut v, "drop", edge)
+        }
+        let width = w - 32.0
+        v.row("track", ui.Box { w: px(width), h: px(62.0), align: .Center, gap: 12.0 }) { v =>
+            v.col("metadata", ui.Box { w: .Fill, gap: 2.0 }) { v =>
+                if s.song_now() is .Some(x) {
+                    line(mut v, "title", x.name, .Fill, type_of(17.0, BOLD, TEXT))
+                    line(mut v, "artist", x.by, .Fill, type_of(14.0, MEDIUM, DIM))
+                } else { line(mut v, "empty", "Bloodify", .Fill, type_of(18.0, BOLD, TEXT)) }
+            }
+            words_button(mut v, "restore", "Esc", type_of(14.0, HALF, DIM), .Mini)
+        }
+        draw_vein(mut v, look, s, width)
+        v.row("keys", ui.Box { w: px(width), h: px(50.0), align: .Center, justify: .Center }) { v =>
+            line(mut v, "elapsed", clock(s.play.at_ms), .Hug, type_of(13.0, DIGITS, DIM))
+            v.space()
+            draw_transport(mut v, look, s, 40.0)
+            v.space()
+            line(mut v, "length", if s.song_now() is .Some(x) { clock(x.ms) } else { "0:00" }, .Hug, type_of(13.0, DIGITS, DIM))
         }
     }
 }

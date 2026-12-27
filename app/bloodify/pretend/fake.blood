@@ -15,6 +15,12 @@ pub fn scene(name: str) -> Vec<(u64, Msg)> {
         // 5,000 rows go by at 75 a second, for eight seconds.
         "bench" => [(100, .Go(.List(LIKED)))]
         "bench-eq" => [(100, .Go(.List(LIKED))), (500, .Equalizer)]
+        "local-loop" => [(100, .Go(.List(LOCAL))), (200, .Custom(.Wave)), (250, .Custom(.SolidWave)), (300, .Custom(.LoopAB)), (350, .Accent("#72e4b7")), (750, .PlayList { uri: LOCAL, mixed: false }), (1200, .LoopMark), (2050, .LoopMark)]
+        "local-end" => [(100, .Go(.List(LOCAL))), (200, .Custom(.SleepEnd)), (700, .PlayList { uri: LOCAL, mixed: false }), (900, .Repeat), (960, .Repeat), (1050, .EndAfter(true)), (1350, .Seek(0.94))]
+        "local-wave" => [(100, .Go(.List(LOCAL))), (200, .Custom(.Wave)), (300, .Theme(2)), (750, .PlayList { uri: LOCAL, mixed: false }), (1500, .Seek(0.35))]
+        "customize" => [(100, .Go(.Customize)), (200, .Theme(3)), (250, .Custom(.Wave)), (300, .Custom(.LoopAB)), (320, .Custom(.Bookmarks))]
+        "mods" => [(100, .Go(.List(LIKED))), (250, .PlaySong(0)), (350, .Theme(1)), (400, .Custom(.Compact)), (450, .Custom(.Wave)), (500, .Custom(.PlainTitles))]
+        "poster" => [(100, .Go(.List(LIKED))), (250, .PlaySong(0)), (350, .Custom(.Poster)), (400, .Custom(.ArtColor)), (500, .Mini)]
         "mini" => [(300, .Mini)]
         "mini-song" => [(200, .Go(.List(LIKED))), (400, .PlaySong(0)), (600, .Mini)]
         "mini-return" => [(200, .Mini), (1000, .Mini)]

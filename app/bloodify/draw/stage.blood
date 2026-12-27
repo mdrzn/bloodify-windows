@@ -16,7 +16,7 @@ fn draw_stage(mut v: ui.View<Msg>, look: Look, s: State) {
         }
         if !s.looks.trouble.is_empty() {
             v.col("bad", ui.Box { h: .Fill, align: .Center, justify: .Center }) { v =>
-                v.row("p", ui.Box { w: .Hug, pad: ui.Insets.xy(20.0, 12.0), style: v.style(ui.Style { radius: 12.0, bg: .Some(ink(0x0a0708, 0.88)) }) }) { v => v.text("t", s.looks.trouble, v.style(ui.Style { color: .Some(ink(BRIGHT)), font: ui.Font.aligned(15.5, MEDIUM, .Center) })) }
+                v.row("p", ui.Box { w: .Hug, pad: ui.Insets.xy(20.0, 12.0), style: v.style(ui.Style { radius: 12.0, bg: .Some(ink(0x0a0708, 0.88)) }) }) { v => v.text("t", s.looks.trouble, v.style(ui.Style { color: .Some(ink(s.skin().bright)), font: ui.Font.aligned(15.5, MEDIUM, .Center) })) }
             }
         }
         if shown > 0.01 { draw_stage_over(mut v, look, s, shown) }
@@ -37,7 +37,7 @@ fn draw_stage_over(mut v: ui.View<Msg>, look: Look, s: State, shown: f32) {
                     if s.song_now() is .Some(song) {
                         cover(mut v, look, "c", song.cover, song.album, 84.0, 8.0)
                         v.col("w", ui.Box { gap: 0.0 }) { v =>
-                            v.text_box("t", song.name, .Fill, px(68.0), v.style(type_of(52.0 * look.title, TITLES, 0xffffff)))
+                            v.text_box("t", song.name, .Fill, px(68.0), v.style(type_of(52.0 * look.title, if s.mods.plain_titles { BOLD } else { TITLES }, 0xffffff)))
                             line(mut v, "b", song.by, .Fill, type_of(17.0, MEDIUM, 0xd9cfd0))
                         }
                     }
@@ -75,7 +75,7 @@ fn draw_look_panel(mut v: ui.View<Msg>, s: State) {
             gap(mut v, "g", 8.0)
             for i in 0..n {
                 let on = i == s.looks.at
-                v.row_ix(i, ui.Box { h: px(40.0), gap: 10.0, align: .Center, pad: ui.Insets.xy(12.0, 0.0), style: v.style(ui.Style { radius: 8.0, bg: .Some(if on { ink(BLOOD) } else { ui.Color.clear() }), hover_bg: .Some(if on { ink(BLOOD) } else { white(0.07) }) }) }) { v =>
+                v.row_ix(i, ui.Box { h: px(40.0), gap: 10.0, align: .Center, pad: ui.Insets.xy(12.0, 0.0), style: v.style(ui.Style { radius: 8.0, bg: .Some(if on { ink(s.skin().accent) } else { ui.Color.clear() }), hover_bg: .Some(if on { ink(s.skin().accent) } else { white(0.07) }) }) }) { v =>
                     v.on_click(.Look(i))
                     line(mut v, "n", s.looks.all[i].name, .Fill, type_of(15.5, HALF, 0xffffff))
                     if s.looks.all[i].own { v.text("o", "yours", v.style(type_of(13.0, MEDIUM, if on { 0xffffff } else { FAINT }))) }

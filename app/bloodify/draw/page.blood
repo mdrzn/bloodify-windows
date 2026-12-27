@@ -3,9 +3,11 @@ namespace bloodify
 
 /// The colour a page is lit in, from its cover.
 fn State.light(s: State, look: Look) -> ui.Color {
+    if s.mods.art_color && s.song_now() is .Some(x) && look.covers.tint(x.cover) is .Some(t) { return ink(t) }
+    if s.mods.theme > 0 { return ink(s.skin().tint) }
     let url: str = match s.place {
-        .List(u) => if u == LIKED { return ink(0x8a0a1e) } else if s.open_list() is .Some(l) { l.cover.clone() } else { "" }
-        .Search | .Settings | .Equalizer => return ink(0x1a1012)
+        .List(u) => if u == LIKED { return ink(s.skin().tint) } else if s.open_list() is .Some(l) { l.cover.clone() } else { "" }
+        .Search | .Settings | .Customize | .Equalizer => return ink(0x1a1012)
         .Home => if s.song_now() is .Some(n) { n.cover.clone() } else { "" }
     }
     if look.covers.tint(url) is .Some(t) { ink(t) } else { ink(0x4a0d18) }
@@ -17,7 +19,7 @@ fn draw_main(mut v: ui.View<Msg>, look: Look, s: State) {
     let off = std.f32.min(s.off(), s.most())
     let page = s.page()
     let light = s.light(look)
-    v.stack("main", ui.Box { w: px(w), h: .Fill, style: v.style(ui.Style { bg: .Some(ink(BACK)), clip_children: true }) }) { v =>
+    v.stack("main", ui.Box { w: px(w), h: .Fill, style: v.style(ui.Style { bg: .Some(ink(s.skin().bg)), clip_children: true }) }) { v =>
         // The light falls from the top and goes with the page.
         let deep = if s.place is .List(_) { 1.0 } else { 0.7 }
         let far = std.f32.clamp(1.0 - off / 520.0, 0.0, 1.0)
@@ -27,7 +29,7 @@ fn draw_main(mut v: ui.View<Msg>, look: Look, s: State) {
             v.col("light", ui.Box { h: .Hug }) { v =>
                 let was = a
                 for (i, h, to) in [(0u64, 210.0f32, 0.62f32), (1, 190.0, 0.22), (2, 200.0, 0.0)] {
-                    v.rect(["a", "b", "c"][i], ui.Box { h: px(h * (0.4 + 0.6 * far)), style: v.style(ui.Style { gradient: .Some(ui.Gradient { from: mix(ink(BACK), light, was), to: mix(ink(BACK), light, a * to), vertical: true }) }) })
+                    v.rect(["a", "b", "c"][i], ui.Box { h: px(h * (0.4 + 0.6 * far)), style: v.style(ui.Style { gradient: .Some(ui.Gradient { from: mix(ink(s.skin().bg), light, was), to: mix(ink(s.skin().bg), light, a * to), vertical: true }) }) })
                     was = a * to
                 }
             }
@@ -42,6 +44,7 @@ fn draw_main(mut v: ui.View<Msg>, look: Look, s: State) {
                             .Home => draw_home_head(mut v, look, s)
                             .Search => draw_search_head(mut v, s)
                             .Settings => draw_settings(mut v, look, s)
+                            .Customize => draw_customize(mut v, look, s)
                             .Equalizer => draw_eq_page(mut v, look, s)
                             .List(_) => draw_hero(mut v, look, s, w)
                         }
@@ -66,7 +69,7 @@ fn draw_main(mut v: ui.View<Msg>, look: Look, s: State) {
                             .Home => draw_shelf(mut v, look, s, s.home[k], false)
                             .Search => draw_shelf(mut v, look, s, s.found.shelves[k], false)
                             .List(_) => if s.open_list() is .Some(l) { draw_shelf(mut v, look, s, l.shelves[k], true) }
-                            .Settings | .Equalizer => {}
+                            .Settings | .Customize | .Equalizer => {}
                         }
                     }
                 } else {
@@ -78,7 +81,7 @@ fn draw_main(mut v: ui.View<Msg>, look: Look, s: State) {
         if s.drag is .Some(d) && d.live && s.target(d) is .Before { row, .. } {
             let y = page.top_of_row(row) - off
             v.col("drop", ui.Box { h: .Fill, pad: ui.Insets { left: 32.0, top: std.f32.max(y - 1.0, 0.0), right: 32.0, bottom: 0.0 } }) { v =>
-                v.rect("l", ui.Box { h: px(2.0), style: v.style(ui.Style { corners: .Capsule, bg: .Some(ink(BRIGHT)) }) })
+                v.rect("l", ui.Box { h: px(2.0), style: v.style(ui.Style { corners: .Capsule, bg: .Some(ink(s.skin().bright)) }) })
             }
         }
         if s.asking { draw_asked(mut v, s) }
@@ -89,7 +92,7 @@ fn draw_main(mut v: ui.View<Msg>, look: Look, s: State) {
 /// Back, on, and the search field in the middle; under it the name of a list whose head has gone by.
 fn draw_top(mut v: ui.View<Msg>, look: Look, s: State, off: f32, light: ui.Color) {
     let list = s.place is .List(_)
-    let tint = mix(ink(BACK), light, 0.30)
+    let tint = mix(ink(s.skin().bg), light, 0.30)
     if s.sticks() && s.open_list() is .Some(l) {
         // It fades in as the big button goes under the strip.
         let shown = std.f32.clamp((off - STICKS - 34.0) / 20.0, 0.0, 1.0)
@@ -103,7 +106,7 @@ fn draw_top(mut v: ui.View<Msg>, look: Look, s: State, off: f32, light: ui.Color
                 }
             }
             if s.titles_stick() { v.stack("titles", ui.Box { h: px(HEAD) }) { v =>
-                unseen(mut v, "ground", "", ui.Style { bg: .Some(mix(ink(BACK), light, 0.07)) }, .Nothing)
+                unseen(mut v, "ground", "", ui.Style { bg: .Some(mix(ink(s.skin().bg), light, 0.07)) }, .Nothing)
                 v.col("in", ui.Box { h: .Fill }) { v => draw_titles(mut v, s) }
             } }
         }
@@ -122,9 +125,9 @@ fn draw_top(mut v: ui.View<Msg>, look: Look, s: State, off: f32, light: ui.Color
         draw_ask(mut v, s)
         v.space()
         if s.offline {
-            v.row("off", ui.Box { w: .Hug, h: px(28.0), gap: 7.0, align: .Center, pad: ui.Insets.xy(12.0, 0.0), style: v.style(ui.Style { corners: .Capsule, bg: .Some(ink(BLOOD, 0.22)) }) }) { v =>
-                symbol(mut v, s.way(), "i", "wifi.slash", 14.0, 11.0, 2, ink(BRIGHT))
-                v.text("t", "Offline", v.style(type_of(14.0, HALF, BRIGHT)))
+            v.row("off", ui.Box { w: .Hug, h: px(28.0), gap: 7.0, align: .Center, pad: ui.Insets.xy(12.0, 0.0), style: v.style(ui.Style { corners: .Capsule, bg: .Some(ink(s.skin().accent, 0.22)) }) }) { v =>
+                symbol(mut v, s.way(), "i", "wifi.slash", 14.0, 11.0, 2, ink(s.skin().bright))
+                v.text("t", "Offline", v.style(type_of(14.0, HALF, s.skin().bright)))
             }
         }
         icon(mut v, s.way(), "cmd", "command", "Commands", 32.0, 13.0, DIM, .Palette)
@@ -140,19 +143,19 @@ fn draw_top(mut v: ui.View<Msg>, look: Look, s: State, off: f32, light: ui.Color
 fn round_play(mut v: ui.View<Msg>, look: Look, key: str, s: State, uri: str, size: f32) {
     let mine = s.queue.from == uri && s.play.song is .Some(_)
     let on = mine && s.play.on
-    let st = v.style(ui.Style { corners: .Circle, bg: .Some(ink(BLOOD)), shadow_blur: size * 0.4, shadow_dy: 4.0, shadow_alpha: 0.4 })
+    let st = v.style(ui.Style { corners: .Circle, bg: .Some(ink(s.skin().accent)), shadow_blur: size * 0.4, shadow_dy: 4.0, shadow_alpha: 0.4 })
     v.stack(key, ui.Box { w: px(size), h: px(size), style: st }) { v =>
         unseen(mut v, "b", if on { "Pause" } else { "Play" }, ui.Style { corners: .Circle, bg: .Some(ui.Color.clear()), hover_bg: .Some(white(0.14)), pressed_bg: .Some(ink(0x000000, 0.2)) }, if mine { .Toggle } else { .PlayList { uri: uri.clone(), mixed: false } })
-        sign(mut v, look, "i", if on { "pause" } else { "play" }, size, size * 0.46, 0xffffff, true)
+        sign(mut v, look, "i", if on { "pause" } else { "play" }, size, size * 0.46, if s.mods.theme > 0 || s.mods.accent != 0 { BACK } else { 0xffffff }, true)
     }
     tip(mut v, if on { "Pause" } else { "Play" }, (!s.rolling && v.hover_within(v.scope_id().child(key))))
 }
 
 /// The largest type in which `text` fits on one line of `w`, of a poster's sizes.
-fn fit(mut v: ui.View<Msg>, look: Look, text: str, w: f32) -> f32 {
+fn fit(mut v: ui.View<Msg>, look: Look, s: State, text: str, w: f32) -> f32 {
     for step in [92.0f32, 80.0, 68.0, 58.0, 48.0, 40.0] {
         let size = step * look.title
-        if v.measure_text(text, ui.Font.sized(size, TITLES)) <= w { return size }
+        if v.measure_text(text, ui.Font.sized(size, if s.mods.plain_titles { BOLD } else { TITLES })) <= w { return size }
     }
     32.0 * look.title
 }
@@ -163,12 +166,12 @@ fn draw_hero(mut v: ui.View<Msg>, look: Look, s: State, w: f32) {
             v.col("bad", ui.Box { h: .Fill, justify: .Center }) { v => nothing(mut v, s.way(), "n", "exclamationmark.circle", s.no_list_why) { v => pill(mut v, "again", "Try again", "", false, .Retry) } }
             return
         }
-        v.col("wait", ui.Box { h: .Fill, align: .Center, justify: .Center }) { v => spinner(mut v, "s", 48.0, ink(BLOOD)) }
+        v.col("wait", ui.Box { h: .Fill, align: .Center, justify: .Center }) { v => spinner(mut v, "s", 48.0, ink(s.skin().accent)) }
         return
     }
     let sort = sort_of(l.uri)
     let round = sort is .Artist
-    let kind = match sort { .Album => if l.note.is_empty() { "Album" } else { l.note }, .Artist => "Artist", .Show => "Podcast", .Local => "Your files", .Radio => "Radio", .Liked => "Playlist", .Playlist => "Playlist" }
+    let kind = if l.uri == BOOKMARKS { "Saved on this PC" } else { match sort { .Album => if l.note.is_empty() { "Album" } else { l.note }, .Artist => "Artist", .Show => "Podcast", .Local => "Your files", .Radio => "Radio", .Liked => "Playlist", .Playlist => "Playlist" } }
     let art: f32 = if w < 600.0 { 124.0 } else { 208.0 }
     let room = w - 64.0 - art - 28.0
     v.col("hero", ui.Box { h: .Fill, pad: ui.Insets { left: 32.0, top: PAGE_TOP, right: 32.0, bottom: 0.0 } }) { v =>
@@ -178,13 +181,13 @@ fn draw_hero(mut v: ui.View<Msg>, look: Look, s: State, w: f32) {
             }
             v.col("words", ui.Box { gap: 0.0, justify: .End }) { v =>
                 line(mut v, "kind", kind, .Fill, type_of(14.5, MEDIUM, 0xd9cfd0))
-                let size = fit(mut v, look, l.name, room)
-                v.text_box("name", l.name, .Fill, px(size * 1.24), v.style(type_of(size, TITLES, 0xffffff)))
+                let size = fit(mut v, look, s, l.name, room)
+                v.text_box("name", l.name, .Fill, px(size * 1.24), v.style(type_of(size, if s.mods.plain_titles { BOLD } else { TITLES }, 0xffffff)))
                 v.describe_heading()
                 if !l.about.is_empty() { line(mut v, "about", l.about, .Fill, type_of(14.5, REGULAR, 0xb9adaf)) }
                 v.spacer("s", .Fill, px(4.0))
                 v.row("facts", ui.Box { gap: 6.0, align: .Center }) { v =>
-                    if !l.by.is_empty() && !round { words_button(mut v, "by", l.by, type_of(14.5, HALF, TEXT), .Open(.Card(l.by_uri.clone()))) }
+                    if l.uri != BOOKMARKS && !l.by.is_empty() && !round { words_button(mut v, "by", l.by, type_of(14.5, HALF, TEXT), .Open(.Card(l.by_uri.clone()))) }
                     let ms = l.ms(s.lib.songs)
                     let part = l.rows.len() < l.total
                     let songs_ = if sort is .Show { if l.total == 1 { "1 episode" } else { "${count(l.total)} episodes" } } else { songs(l.total) }
@@ -197,9 +200,9 @@ fn draw_hero(mut v: ui.View<Msg>, look: Look, s: State, w: f32) {
             round_play(mut v, look, "play", s, l.uri, 54.0)
             v.spacer("s", px(4.0), px(1.0))
             switch(mut v, s.way(), "mix", "shuffle", if s.queue.shuffle { "Shuffle is on" } else { "Shuffle" }, lamp(s.queue.shuffle), 40.0, 19.0, .Shuffle)
-            if (sort is .Playlist | .Album | .Artist | .Show) && !l.can_rename {
+            if l.uri != BOOKMARKS && (sort is .Playlist | .Album | .Artist | .Show) && !l.can_rename {
                 let have = s.lib.side.any({ x => x.uri == l.uri })
-                icon(mut v, s.way(), "follow", if have { "checkmark.circle.fill" } else { "plus.circle" }, if have { "In your library" } else { "Add to your library" }, 40.0, 20.0, if have { BLOOD } else { DIM }, .Act(.Follow))
+                icon(mut v, s.way(), "follow", if have { "checkmark.circle.fill" } else { "plus.circle" }, if have { "In your library" } else { "Add to your library" }, 40.0, 20.0, if have { s.skin().accent } else { DIM }, .Act(.Follow))
             }
             if sort is .Local { pill(mut v, "folder", "Add a folder", "folder.badge.plus", false, .AddFolder) }
             icon(mut v, s.way(), "more", "ellipsis", "More", 40.0, 18.0, DIM, .RightClick { on: .Card(l.uri.clone()), x: s.side_w() + 180.0, y: PAGE_TOP + 208.0 + 56.0 - s.off() })
@@ -303,7 +306,7 @@ fn draw_song(mut v: ui.View<Msg>, look: Look, s: State, i: u64, w: f32) {
     let hot = (!s.rolling && v.hover_within(id))
     let dead = !song.blocked.is_empty()
     let tight = w < 520.0
-    v.row_at("song", i, ui.Box { h: px(ROW), pad: ui.Insets.xy(if tight { 8.0 } else { 20.0 }, 1.0) }) { v =>
+    v.row_at("song", i, ui.Box { h: px(s.row_height()), pad: ui.Insets.xy(if tight { 8.0 } else { 20.0 }, 1.0) }) { v =>
         let st = v.style(ui.Style { radius: 8.0, bg: .Some(if chosen { white(0.13) } else if hot { white(0.06) } else { ui.Color.clear() }) })
         v.row("r", ui.Box { h: .Fill, gap: 14.0, align: .Center, pad: ui.Insets.xy(12.0, 0.0), style: st }) { v =>
             // For VoiceOver a row is one thing, which plays the song; its words by themselves would be six.
@@ -313,14 +316,14 @@ fn draw_song(mut v: ui.View<Msg>, look: Look, s: State, i: u64, w: f32) {
                 if hot && !dead {
                     icon(mut v, s.way(), "p", if playing && s.play.on { "pause.fill" } else { "play.fill" }, if playing && s.play.on { "Pause" } else { "Play ${song.name}" }, 30.0, 13.0, TEXT, if playing { .Toggle } else { .Open(.Row(i)) })
                 } else if playing {
-                    symbol(mut v, s.way(), "on", if s.play.on { "waveform" } else { "pause.fill" }, 30.0, 14.0, 1, ink(BLOOD))
+                    symbol(mut v, s.way(), "on", if s.play.on { "waveform" } else { "pause.fill" }, 30.0, 14.0, 1, ink(s.skin().accent))
                 } else {
                     v.col("c", ui.Box { h: .Fill, justify: .Center }) { v => v.text_box("t", "${i + 1}", .Fill, px(21.0), v.style(ui.Style { color: .Some(ink(FAINT)), font: ui.Font.aligned(14.5, DIGITS, .Center) })) }
                 }
             }
-            if !album { cover(mut v, look, "c", song.cover, song.album, 44.0, 4.0) }
+            if !album && !s.mods.hide_art { cover(mut v, look, "c", song.cover, song.album, if s.mods.compact { 34.0 } else { 44.0 }, 4.0) }
             v.col("w", ui.Box { gap: 0.0 }) { v =>
-                line(mut v, "t", song.name, .Fill, type_of(16.0, REGULAR, if dead { FAINT } else if playing { BRIGHT } else { TEXT }))
+                line(mut v, "t", song.name, .Fill, type_of(16.0, REGULAR, if dead { FAINT } else if playing { s.skin().bright } else { TEXT }))
                 v.row("b", ui.Box { gap: 6.0, align: .Center }) { v =>
                     if song.explicit {
                         v.col("e", ui.Box { w: px(16.0), h: px(16.0), align: .Center, justify: .Center, style: v.style(ui.Style { radius: 3.0, bg: .Some(white(if dead { 0.08 } else { 0.18 })) }) }) { v => v.text("e", "E", v.style(ui.Style { color: .Some(ink(DIM)), font: ui.Font.aligned(10.0, BOLD, .Center) })) }
@@ -380,7 +383,7 @@ fn draw_card(mut v: ui.View<Msg>, look: Look, s: State, j: u64, c: Card, size: f
             }
         }
         v.spacer("s", .Fill, px(9.0))
-        let mid = v.style(ui.Style { text_align: .Some(if round { .Center } else { .Left }), ..type_of(16.0, MEDIUM, if s.queue.from == c.uri { BRIGHT } else { TEXT }) })
+        let mid = v.style(ui.Style { text_align: .Some(if round { .Center } else { .Left }), ..type_of(16.0, MEDIUM, if s.queue.from == c.uri { s.skin().bright } else { TEXT }) })
         v.text_box("t", c.name, .Fill, px(20.0), mid)
         let under = if round { "Artist" } else if c.by.is_empty() { c.note } else if c.note.is_empty() { c.by } else { "${c.note}, ${c.by}" }
         v.text_box("b", under, .Fill, px(21.0), v.style(ui.Style { text_align: .Some(if round { .Center } else { .Left }), ..type_of(14.0, REGULAR, DIM) }))

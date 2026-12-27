@@ -4,7 +4,7 @@ namespace bloodify
 fn draw_home_head(mut v: ui.View<Msg>, look: Look, s: State) {
     v.col("h", ui.Box { h: .Fill, pad: ui.Insets { left: 32.0, top: PAGE_TOP, right: 32.0, bottom: 0.0 } }) { v =>
         let hello = if s.hour < 5 { "Still up" } else if s.hour < 12 { "Good morning" } else if s.hour < 18 { "Good afternoon" } else { "Good evening" }
-        v.text_box("hello", hello, .Fill, px(60.0), v.style(type_of(50.0 * look.title, TITLES, 0xffffff)))
+        v.text_box("hello", hello, .Fill, px(60.0), v.style(type_of(50.0 * look.title, if s.mods.plain_titles { BOLD } else { TITLES }, 0xffffff)))
         v.describe_heading()
         v.spacer("s", .Fill, px(16.0))
         if s.recent.is_empty() && s.home.is_empty() {
@@ -13,7 +13,7 @@ fn draw_home_head(mut v: ui.View<Msg>, look: Look, s: State) {
             } else if s.offline {
                 nothing(mut v, s.way(), "off", "wifi.slash", "No connection to Spotify. The songs on this PC play all the same.") { v => pill(mut v, "local", "On This PC", "", false, .Go(.List(LOCAL))) }
             } else {
-                v.col("wait", ui.Box { h: px(260.0), align: .Center, justify: .Center }) { v => spinner(mut v, "s", 48.0, ink(BLOOD)) }
+                v.col("wait", ui.Box { h: px(260.0), align: .Center, justify: .Center }) { v => spinner(mut v, "s", 48.0, ink(s.skin().accent)) }
             }
             return
         }
@@ -43,8 +43,8 @@ fn draw_tile(mut v: ui.View<Msg>, look: Look, s: State, j: u64, c: Card, w: f32)
     v.row_ix(j, ui.Box { w: px(w), h: px(64.0), gap: 12.0, align: .Center, pad: ui.Insets { left: 0.0, top: 0.0, right: 10.0, bottom: 0.0 }, style: v.style(ui.Style { radius: 8.0, clip_children: true, bg: .Some(white(if hot { 0.15 } else { 0.08 })) }) }) { v =>
         v.on_click(.Open(.Card(c.uri.clone())))
         face(mut v, look, s, c.uri, c.cover, c.name, 64.0, 0.0)
-        line(mut v, "t", c.name, .Fill, type_of(16.0, MEDIUM, if playing { BRIGHT } else { TEXT }))
-        if hot { round_play(mut v, look, "p", s, c.uri, 36.0) } else if playing && s.play.on && w > 170.0 { symbol(mut v, s.way(), "on", "waveform", 24.0, 14.0, 1, ink(BLOOD)) }
+        line(mut v, "t", c.name, .Fill, type_of(16.0, MEDIUM, if playing { s.skin().bright } else { TEXT }))
+        if hot { round_play(mut v, look, "p", s, c.uri, 36.0) } else if playing && s.play.on && w > 170.0 { symbol(mut v, s.way(), "on", "waveform", 24.0, 14.0, 1, ink(s.skin().accent)) }
     }
     v.on_input { move e => spot_input(e, .Card(c.uri.clone()), .Scroll(wheel_of(e)), s.drag is .Some(_)) }
 }
@@ -56,8 +56,8 @@ fn draw_ask(mut v: ui.View<Msg>, s: State) {
     let hot = !s.rolling && v.hover_within(v.scope_id().child("ask"))
     v.stack("ask", ui.Box { w: px(s.ask_w()), h: px(38.0) }) { v =>
         v.row("field", ui.Box { h: .Fill, gap: 4.0, align: .Center, pad: ui.Insets { left: 14.0, top: 0.0, right: 6.0, bottom: 0.0 }, style: v.style(ui.Style { corners: .Capsule, bg: .Some(ink(0x000000, 0.42)), border_w: 1.0, border: .Some(white(if s.asking || here { 0.26 } else if hot { 0.16 } else { 0.05 })) }) }) { v =>
-            if here && s.found.busy { spinner(mut v, "w", 20.0, ink(BLOOD)) } else { symbol(mut v, s.way(), "i", "magnifyingglass", 20.0, 14.0, 2, ink(DIM)) }
-            v.field("q", "Search", q, ui.FieldSpec { h: px(34.0), style: v.style(ui.Style { bg: .Some(ui.Color.clear()), border_w: 0.0, color: .Some(ink(TEXT)), caret_ink: .Some(ink(BRIGHT)), pad: in_field(6.0, 34.0, 15.5), font: ui.Font.sized(15.5, MEDIUM) }) }) { move t => .Query(t) }
+            if here && s.found.busy { spinner(mut v, "w", 20.0, ink(s.skin().accent)) } else { symbol(mut v, s.way(), "i", "magnifyingglass", 20.0, 14.0, 2, ink(DIM)) }
+            v.field("q", "Search", q, ui.FieldSpec { h: px(34.0), style: v.style(ui.Style { bg: .Some(ui.Color.clear()), border_w: 0.0, color: .Some(ink(TEXT)), caret_ink: .Some(ink(s.skin().bright)), pad: in_field(6.0, 34.0, 15.5), font: ui.Font.sized(15.5, MEDIUM) }) }) { move t => .Query(t) }
             if !q.is_empty() { icon(mut v, s.way(), "x", "xmark.circle.fill", "Clear", 28.0, 13.0, FAINT, .Query("")) } else if !s.asking && s.ask_w() > 200.0 {
                 word(mut v, "k", s.key_here("⌘L"), type_of(13.0, MEDIUM, 0xa3989a))
                 v.spacer("e", px(8.0), px(1.0))
@@ -105,7 +105,7 @@ fn setting(mut v: ui.View<Msg>, key: str, title: str, about: str) {
 
 fn draw_settings(mut v: ui.View<Msg>, look: Look, s: State) {
     v.col("h", ui.Box { h: .Fill, max_w: 760.0, gap: 0.0, pad: ui.Insets { left: 32.0, top: PAGE_TOP, right: 32.0, bottom: 0.0 } }) { v =>
-        v.text_box("t", "Settings", .Fill, px(64.0), v.style(type_of(46.0 * look.title, TITLES, 0xffffff)))
+        v.text_box("t", "Settings", .Fill, px(64.0), v.style(type_of(46.0 * look.title, if s.mods.plain_titles { BOLD } else { TITLES }, 0xffffff)))
         gap(mut v, "g0", 24.0)
         v.row("who", ui.Box { h: px(68.0), align: .Center }) { v =>
             match s.who {
@@ -120,6 +120,11 @@ fn draw_settings(mut v: ui.View<Msg>, look: Look, s: State) {
             }
         }
         v.rect("l0", ui.Box { h: px(1.0), style: v.style(ui.Style { bg: .Some(white(0.07)) }) })
+        v.row("custom", ui.Box { h: px(68.0), align: .Center }) { v =>
+            setting(mut v, "s", "Customization", "Themes, player controls and library tools")
+            pill(mut v, "open", "Customize", "", false, .Go(.Customize))
+        }
+        v.rect("custom-line", ui.Box { h: px(1.0), style: v.style(ui.Style { bg: .Some(white(0.07)) }) })
         v.row("size", ui.Box { h: px(68.0), gap: 14.0, align: .Center }) { v =>
             setting(mut v, "s", "Size", if s.in_panel { "How large everything is" } else { "Use Ctrl+plus or Ctrl+minus to zoom. Ctrl+0 restores the default size." })
             let z = s.zoom_held ?? s.zoom
@@ -142,7 +147,7 @@ fn draw_settings(mut v: ui.View<Msg>, look: Look, s: State) {
         }
         for i in 0..s.folders.len() {
             v.row_ix(i, ui.Box { h: px(40.0), gap: 10.0, align: .Center }) { v =>
-                symbol(mut v, s.way(), "i", "folder.fill", 20.0, 13.0, 2, ink(BLOOD))
+                symbol(mut v, s.way(), "i", "folder.fill", 20.0, 13.0, 2, ink(s.skin().accent))
                 line(mut v, "t", s.folders[i], .Fill, type_of(14.5, REGULAR, 0xc9bfc1))
                 icon(mut v, s.way(), "x", "xmark", "Remove the folder", 28.0, 11.0, DIM, .DropFolder(i))
             }
@@ -153,10 +158,12 @@ fn draw_settings(mut v: ui.View<Msg>, look: Look, s: State) {
             setting(mut v, "s", "Kept songs", "Songs you heard stay on this PC, up to ${KEEP_SONGS / 1_000_000} MB: $mb")
             pill(mut v, "b", "Clear", "", false, .ClearSongs)
         }
-        v.rect("l3", ui.Box { h: px(1.0), style: v.style(ui.Style { bg: .Some(white(0.07)) }) })
-        v.row("own", ui.Box { h: px(68.0), align: .Center }) { v =>
-            setting(mut v, "s", "Your own visuals", "Files that end in .wgsl; they are read again as you save them")
-            pill(mut v, "b", "Open the folder", "", false, .OwnVisuals)
+        if std.os.target_os() != 2 {
+            v.rect("l3", ui.Box { h: px(1.0), style: v.style(ui.Style { bg: .Some(white(0.07)) }) })
+            v.row("own", ui.Box { h: px(68.0), align: .Center }) { v =>
+                setting(mut v, "s", "Your own visuals", "Files that end in .wgsl; they are read again as you save them")
+                pill(mut v, "b", "Open the folder", "", false, .OwnVisuals)
+            }
         }
         v.rect("l2", ui.Box { h: px(1.0), style: v.style(ui.Style { bg: .Some(white(0.07)) }) })
         gap(mut v, "g1", 18.0)

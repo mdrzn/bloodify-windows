@@ -542,3 +542,75 @@ test "the library scrollbar cannot reorder playlists or resize the panel" {
     r.turn(look, .Wheel { x, y, dy: -45.0 })
     assert r.s.side_scroll < r.s.side_most()
 }
+
+test "the waveform previews the pointer time and commits a single seek on release" {
+    let look = a_look()
+    defer look.close()
+    let r = rig(look)
+    r.s.playing = 2
+    on(mut r.s, .Custom(.Wave), mut ui.Cmds.new<Msg>())
+    r.w.invalidate()
+    r.turn(look, .Move { x: 1.0, y: 1.0 })
+    let w = r.s.wave_width()
+    let x = r.s.wave_info() + 234.0 + 18.0
+    let y = r.s.h - 50.0
+    r.turn(look, .Move { x: x + w * 0.5, y })
+    assert r.s.play.hover is .Some(p) && p > 0.48 && p < 0.52
+    r.turn(look, .Down { x: x + w * 0.5, y })
+    r.turn(look, .Move { x: x + w * 0.75, y })
+    assert r.s.play.held is .Some(p) && p > 0.73 && p < 0.77 && r.s.orders.is_empty()
+    r.turn(look, .Up { x: x + w * 0.75, y })
+    assert r.s.play.held is .None && r.s.orders.len() == 1
+    assert r.s.play.at_ms > 96_000 && r.s.play.at_ms < 100_000
+}
+
+test "compact list mouse targets still match their row after scrolling" {
+    let look = a_look()
+    defer look.close()
+    let r = rig(look)
+    on(mut r.s, .Custom(.Compact), mut ui.Cmds.new<Msg>())
+    r.w.invalidate()
+    r.turn(look, .Move { x: 1.0, y: 1.0 })
+    r.turn(look, .Wheel { x: 600.0, y: 540.0, dy: 1100.0 })
+    let y = y_of(r.s, 24)
+    assert r.s.page().row_h == 46.0
+    r.turn(look, .Down { x: 600.0, y })
+    r.turn(look, .Up { x: 600.0, y })
+    assert r.s.sel.contains("m0-24")
+}
+
+test "the customization page accepts theme and feature clicks then resets them" {
+    let look = a_look()
+    defer look.close()
+    let r = rig(look)
+    on(mut r.s, .Go(.Customize), mut ui.Cmds.new<Msg>())
+    r.w.invalidate()
+    r.turn(look, .Move { x: 1.0, y: 1.0 })
+    let x = r.s.side_w() + r.s.main_w() * 0.5
+    r.turn(look, .Down { x, y: 222.0 })
+    r.turn(look, .Up { x, y: 222.0 })
+    assert r.s.mods.theme == 1
+    r.turn(look, .Down { x, y: 447.0 })
+    r.turn(look, .Up { x, y: 447.0 })
+    assert r.s.mods.wave
+    let reset = r.s.side_w() + r.s.main_w() - 70.0
+    r.turn(look, .Down { x: reset, y: 107.0 })
+    r.turn(look, .Up { x: reset, y: 107.0 })
+    assert !r.s.mods.wave && r.s.mods.theme == 0
+}
+
+test "a click on the waveform seeks once even without dragging" {
+    let look = a_look()
+    defer look.close()
+    let r = rig(look)
+    r.s.playing = 2
+    on(mut r.s, .Custom(.Wave), mut ui.Cmds.new<Msg>())
+    r.w.invalidate()
+    r.turn(look, .Move { x: 2.0, y: 1.0 })
+    let x = r.s.wave_info() + 252.0 + r.s.wave_width() * 0.25
+    let y = r.s.h - 50.0
+    r.turn(look, .Down { x, y })
+    r.turn(look, .Up { x, y })
+    assert r.s.orders.len() == 1 && r.s.play.held is .None
+    assert r.s.play.at_ms > 31_000 && r.s.play.at_ms < 34_000
+}

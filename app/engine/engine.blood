@@ -105,7 +105,7 @@ pub fn run(move mode: Mode) -> u8 needs { World } {
             uri
         } else { "" }
         let t2 = fork { if mode.pretend { bloodify.pretend_on(library, news) { EngineBell.wake() } } else { bloodify.library_on(mode.config.clone(), first, library, news, deck, { url => if quiet { std.sys.Fs.write_atomic("${mode.state}/browse", url) ?? {} } else { bloodify.MacAny.browse(url) } }) { EngineBell.wake() } } }
-        let t3 = fork { provide { std.tasks.PoolTasks } { bloodify.work_on(covers, "", chores, painted, news) { EngineBell.wake() } } }
+        let t3 = fork { provide { std.tasks.PoolTasks, sound.Mac } { bloodify.work_on(ring, covers, "", chores, painted, news) { EngineBell.wake() } } }
         let t4 = fork { fetch_on(covers, "app/bloodify/pretend/covers", wanted, fetched) }
         let t5 = fork { fetch_on(covers, "app/bloodify/pretend/covers", wanted, fetched) }
 

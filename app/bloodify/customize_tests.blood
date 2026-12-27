@@ -1,0 +1,234 @@
+namespace bloodify
+
+test "customization is opt-in including upgrades and resetting it preserves local data" {
+    let old = std.json.decode<Saved>("{\"taper\":1,\"volume\":0.65}")?
+    let s = pretend_state()
+    s.restore(old)
+    assert std.json.encode(s.mods) == std.json.encode(Custom {})
+    let c = ui.Cmds.new<Msg>()
+    for f in [Feature.Wave, .LoopAB, .SleepEnd, .Bookmarks, .SyncWords, .CheckAdd, .CopyMany, .Compact, .HideArt, .ArtColor, .PlainTitles, .Poster] {
+        on(mut s, .Custom(f), mut c)
+    }
+    on(mut s, .Theme(3), mut c)
+    on(mut s, .AdjustWords(100), mut c)
+    on(mut s, .Act(.Bookmark), mut c)
+    let copy = std.json.decode<Saved>(std.json.encode(s.saved()))?
+    let t = State {}
+    t.restore(copy)
+    assert std.json.encode(t.mods) == std.json.encode(s.mods)
+    assert t.mods.theme == 3 && t.mods.compact && t.mods.wave && t.mods.poster
+    assert t.marks.len() == 1 && t.offset() == 100
+    on(mut t, .Custom(.Reset), mut c)
+    assert std.json.encode(t.mods) == std.json.encode(Custom {})
+    assert t.marks.len() == 1 && t.timings.len() == 1 && t.offset() == 0
+}
+
+test "bookmarks are a private list, preserved by URI and independent of liked songs" {
+    let s = pretend_state()
+    let c = ui.Cmds.new<Msg>()
+    on(mut s, .Act(.Bookmark), mut c)
+    assert s.marks.is_empty()
+    let liked = s.lib.liked.contains(0)
+    on(mut s, .Custom(.Bookmarks), mut c)
+    s.bookmark([0, 0, 12], mut c)
+    on(mut s, .Go(.List(BOOKMARKS)), mut c)
+    assert s.row_count() == 2 && s.asks.is_empty()
+    assert s.row(0) is .Some(row) && row.song == 0
+    on(mut s, .Act(.Bookmark), mut c)
+    assert s.row_count() == 1 && s.asks.is_empty() && s.lib.liked.contains(0) == liked
+    assert !s.kept().lists.any({ l => l.uri == BOOKMARKS })
+    on(mut s, .Open(.Row(0)), mut c)
+    assert s.play.song == .Some(12)
+}
+
+test "waveform bins silence, skips and stereo samples without leaking peaks to the next ticket" {
+    let w = Overview { ticket: 1, frames: 2048 }
+    w.write(2, 0, [0.9, 0.9])
+    assert w.levels.peaks.is_empty()
+    w.write(1, 0, [0.0, 0.0, 0.0, 0.0])
+    w.write(1, 1024, [0.0, 1.0, 0.0, -1.0])
+    assert w.levels.level(0, 4) == 0.0 && w.levels.level(1, 4) < 0.0
+    assert w.levels.level(2, 4) > 0.70 && w.levels.level(3, 4) < 0.0
+    w.write(1, 1024, [0.0, 0.0])
+    w.write(1, 2047, [1.0, 1.0, 1.0, 1.0])
+    assert w.levels.level(2, 4) > 0.7 && w.levels.level(3, 4) == 1.0
+}
+
+test "end of track disarms gapless advance and remains stopped until a deliberate play" {
+    let s = pretend_state()
+    let c = ui.Cmds.new<Msg>()
+    s.playing = 42
+    s.prepare()
+    assert s.ready is .Some(_)
+    on(mut s, .EndAfter(true), mut c)
+    assert !s.play.end_here
+    on(mut s, .Custom(.SleepEnd), mut c)
+    on(mut s, .EndAfter(true), mut c)
+    assert s.ready is .None && s.orders.any({ x => x is .NoNext })
+    s.prepare()
+    assert s.ready is .None
+    s.told(.Ended(41), mut c)
+    assert s.play.on
+    s.told(.Ended(42), mut c)
+    assert !s.play.on && s.playing == 0 && !s.play.end_here && s.play.at_ms == 0
+    on(mut s, .Toggle, mut c)
+    assert s.play.on && s.playing != 0 && s.play.song == .Some(0)
+    on(mut s, .EndAfter(true), mut c)
+    on(mut s, .Next, mut c)
+    assert !s.play.end_here && s.play.song != .Some(0)
+}
+
+test "A-B playback ignores stale ticks, arms once and clears on a seek out of range" {
+    let s = pretend_state()
+    let c = ui.Cmds.new<Msg>()
+    s.playing = 17
+    s.play.at_ms = 2000
+    on(mut s, .Custom(.LoopAB), mut c)
+    on(mut s, .LoopMark, mut c)
+    s.play.at_ms = 4100
+    on(mut s, .LoopMark, mut c)
+    assert s.play.at_ms == 2000 && s.play.b == .Some(4100)
+    s.orders = []
+    s.place_told(Now { ticket: 17, ms: 4200, nth: 7 }, 8, 0)
+    assert s.orders.is_empty()
+    s.place_told(Now { ticket: 17, ms: 4200, nth: 8 }, 8, 0)
+    assert s.orders.len() == 1 && s.orders[0] is .Seek(2000)
+    on(mut s, .Seek(0.5), mut c)
+    assert s.play.a is .None && s.play.b is .None && s.ready is .Some(_)
+}
+
+test "lyrics timing adjusts both the highlight and click target for just this track" {
+    let s = pretend_state()
+    let c = ui.Cmds.new<Msg>()
+    on(mut s, .Custom(.SyncWords), mut c)
+    s.words = .Timed([Verse { ms: 800, words: "First" }, Verse { ms: 1500, words: "Next" }])
+    on(mut s, .AdjustWords(300), mut c)
+    on(mut s, .WordsAt(1), mut c)
+    assert s.play.at_ms == 1800 && s.lyric_time() == 1500
+    s.play.song = .Some(1)
+    assert s.offset() == 0
+    s.play.song = .Some(0)
+    on(mut s, .AdjustWords(-99999), mut c)
+    assert s.offset() == -10000 && s.lyric_seek(800) == 0
+    on(mut s, .AdjustWords(0), mut c)
+    assert s.timings.is_empty()
+}
+
+test "copy links skips local paths and copying artists keeps visible order" {
+    let s = State {}
+    let c = ui.Cmds.new<Msg>()
+    let a = s.lib.songs.put(Song { uri: "file:local.wav", by: "Alpha", name: "One" })
+    let b = s.lib.songs.put(Song { uri: "spotify:track:abc", by: "Beta", name: "Two" })
+    s.copy_tracks([b,a], true, mut c)
+    assert s.wishes.is_empty()
+    on(mut s, .Custom(.CopyMany), mut c)
+    s.copy_tracks([b,a], true, mut c)
+    s.copy_tracks([b,a], false, mut c)
+    assert s.wishes[0] is .Copy(x) && x == "https://open.spotify.com/track/abc"
+    assert s.wishes[1] is .Copy(x) && x == "Beta – Two\r\nAlpha – One"
+}
+
+test "duplicate warning can be cancelled and rechecks the playlist on confirmation" {
+    let s = pretend_state()
+    let c = ui.Cmds.new<Msg>()
+    let u = "spotify:playlist:test"
+    s.lib.fresh(List { uri: u.clone(), rows: [Row { song: 0, mark: "old" }], can_edit: true })
+    on(mut s, .Custom(.CheckAdd), mut c)
+    on(mut s, .AddSongs { list: u.clone(), songs: [0,1,1,2] }, mut c)
+    assert s.dialog is .Some(.Duplicates { skipped: 2, .. }) && s.asks.is_empty()
+    on(mut s, .Close, mut c)
+    assert s.asks.is_empty()
+    on(mut s, .AddSongs { list: u.clone(), songs: [0,1,1,2] }, mut c)
+    s.lib.fresh(List { uri: u.clone(), rows: [Row { song: 0, mark: "old" }, Row { song: 1, mark: "new" }], can_edit: true })
+    on(mut s, .DialogOk, mut c)
+    assert s.lib.list(u) is .Some(l) && l.rows.len() == 3 && l.rows[2].song == 2
+}
+
+test "the accent overrides the theme, survives reopening and ignores invalid input" {
+    let c = ui.Cmds.new<Msg>()
+    let s = State {}
+    on(mut s, .Theme(2), mut c)
+    on(mut s, .Accent("#70DD9F"), mut c)
+    assert s.skin().bright == 0x70dd9f
+    on(mut s, .Accent("#123"), mut c)
+    on(mut s, .Accent("#000000"), mut c)
+    assert s.skin().bright == 0x70dd9f
+    let restored = State {}
+    restored.restore(s.saved())
+    assert restored.skin().bright == 0x70dd9f
+    assert read_accent(restored.accent_input) == .Some(0x70dd9f)
+    on(mut restored, .Accent(""), mut c)
+    assert restored.skin().bright == skin_at(2).bright
+}
+
+test "copy selected includes every marked row after Ctrl+A without an active cursor" {
+    let s = pretend_state()
+    let c = ui.Cmds.new<Msg>()
+    on(mut s, .Go(.List(LIKED)), mut c)
+    on(mut s, .Custom(.CopyMany), mut c)
+    on(mut s, .SelectAll, mut c)
+    on(mut s, .CopySelected(false), mut c)
+    assert s.wishes.len() == 1
+    assert s.wishes[0] is .Copy(x) && x.lines().len() == s.row_count() && s.row_count() > 1
+}
+
+test "reset while looping prepares the next track without touching the current playback" {
+    let s = pretend_state()
+    let c = ui.Cmds.new<Msg>()
+    s.playing = 55
+    s.prepare()
+    on(mut s, .Custom(.LoopAB), mut c)
+    on(mut s, .Custom(.SleepEnd), mut c)
+    on(mut s, .EndAfter(true), mut c)
+    on(mut s, .LoopMark, mut c)
+    s.play.at_ms += 3000
+    on(mut s, .LoopMark, mut c)
+    assert !s.play.end_here && s.suppress_next()
+    on(mut s, .Custom(.Reset), mut c)
+    assert !s.suppress_next() && s.ready is .Some(_) && s.playing == 55 && s.play.on
+}
+
+test "the bookmark list has no Spotify collection or radio actions" {
+    let c = ui.Cmds.new<Msg>()
+    let s = pretend_state()
+    on(mut s, .Custom(.Bookmarks), mut c)
+    on(mut s, .Act(.Bookmark), mut c)
+    on(mut s, .Go(.List(BOOKMARKS)), mut c)
+    on(mut s, .RightClick { on: .Card(BOOKMARKS), x: 200.0, y: 200.0 }, mut c)
+    assert s.menu is .Some(m) && !m.items.any({ i => i.act is .Follow | .Radio | .DeleteList | .Rename })
+    on(mut s, .Act(.Follow), mut c)
+    assert s.asks.is_empty()
+}
+
+test "local waveform analysis can be cancelled and cannot replace another track" {
+    provide { std.sys.Host, sound.Mac } {
+        let home = std.r#test.TempDir.with_prefix("bloodify-peaks")?
+        defer std.r#test.TempDir.close_quiet(move home)
+        let path = home.join("levels.wav")?
+        let data = std.bytes.Bytes.with_capacity(44 + 4410 * 4)
+        data.push_str("RIFF")
+        data.push_u32_le(36 + 4410 * 4)
+        data.push_str("WAVEfmt ")
+        data.push_u32_le(16)
+        data.push_u16_le(1)
+        data.push_u16_le(2)
+        data.push_u32_le(44100)
+        data.push_u32_le(44100 * 4)
+        data.push_u16_le(4)
+        data.push_u16_le(16)
+        data.push_str("data")
+        data.push_u32_le(4410 * 4)
+        for i in 0u64..4410 {
+            data.push_u16_le(0)
+            data.push_u16_le(if i < 2205 { 0 } else { 16000 })
+        }
+        std.sys.Fs.write(path, data.into_vec())?
+        let ring = std.sync.Mutex.new(Ring.new())
+        defer { let _ = std.sync.Mutex.into_inner(move ring) }
+        ring.with { mut r => r.overview = Overview { ticket: 2, frames: 4410 } }
+        scan_local(1, path, ring)?
+        assert ring.with({ mut r => r.overview.levels.peaks.is_empty() })
+        scan_local(2, path, ring)?
+        assert ring.with({ mut r => r.overview.complete && r.overview.levels.level(0, 4) == 0.0 && r.overview.levels.level(3, 4) > 0.3 })
+    }
+}

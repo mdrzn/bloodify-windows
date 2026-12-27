@@ -28,6 +28,7 @@ pub extern service MacWindow {
     fn size(mut w: f64, mut h: f64) = "bl_size"
     fn setup(host: u64) -> i32 = "bl_setup"
     fn alone() -> i32 = "bl_alone"
+    fn end_timer(mode: i32) = "bl_end_timer"
     fn awake() = "bl_awake"
     fn next(mut value: f64) -> i32 = "bl_next"
     fn path(mut out: [u8]) -> u64 = "bl_path"

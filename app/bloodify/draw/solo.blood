@@ -166,27 +166,27 @@ fn draw_solo(mut v: ui.View<Msg>, look: Look, s: State) {
     float(mut v, "solo", (s.w - w) * 0.5, (s.h - h) * 0.42, w, h) { v =>
         v.col("in", ui.Box { h: .Fill, gap: 0.0, pad: ui.Insets { left: 36.0, top: 30.0, right: 36.0, bottom: 26.0 } }) { v =>
             v.row("dots", ui.Box { h: px(6.0), gap: 6.0 }) { v =>
-                for i in 0u64..6 { v.rect("${i}", ui.Box { w: px(if i == nth { 22.0 } else { 6.0 }), h: px(6.0), style: v.style(ui.Style { corners: .Capsule, bg: .Some(if i == nth { ink(BRIGHT) } else if i < nth { ink(BLOOD, 0.55) } else { white(0.16) }) }) }) }
+                for i in 0u64..6 { v.rect("${i}", ui.Box { w: px(if i == nth { 22.0 } else { 6.0 }), h: px(6.0), style: v.style(ui.Style { corners: .Capsule, bg: .Some(if i == nth { ink(s.skin().bright) } else if i < nth { ink(s.skin().accent, 0.55) } else { white(0.16) }) }) }) }
             }
             v.spacer("a", .Fill, px(22.0))
-            v.text_box("t", title, .Fill, px(44.0), v.style(type_of(32.0 * look.title, TITLES, 0xffffff)))
+            v.text_box("t", title, .Fill, px(44.0), v.style(type_of(32.0 * look.title, if s.mods.plain_titles { BOLD } else { TITLES }, 0xffffff)))
             v.describe_heading()
             v.spacer("b", .Fill, px(8.0))
             v.text_box("x", text, .Fill, px(if step is .Key { 48.0 } else { 118.0 }), v.style(type_of(15.5, REGULAR, 0xc9bfc1)))
             match step {
                 .Key => {
                     v.spacer("k0", .Fill, px(12.0))
-                    v.field("key", "Your key", s.solo.text, ui.FieldSpec { h: px(42.0), style: v.style(ui.Style { radius: 9.0, bg: .Some(white(0.08)), border_w: 0.0, color: .Some(ink(TEXT)), caret_ink: .Some(ink(BRIGHT)), pad: in_field(14.0, 42.0, 15.5), font: ui.Font.sized(15.5, MEDIUM) }) }) { move t => .SoloText(t) }
+                    v.field("key", "Your key", s.solo.text, ui.FieldSpec { h: px(42.0), style: v.style(ui.Style { radius: 9.0, bg: .Some(white(0.08)), border_w: 0.0, color: .Some(ink(TEXT)), caret_ink: .Some(ink(s.skin().bright)), pad: in_field(14.0, 42.0, 15.5), font: ui.Font.sized(15.5, MEDIUM) }) }) { move t => .SoloText(t) }
                     v.on_key(.Enter, ui.Mods {}, .SoloGo)
                     v.on_key(.Escape, ui.Mods {}, .SoloClose)
                     let bad = if !s.solo.bad.is_empty() { s.solo.bad.clone() } else if s.solo.state is .BadKey { "Spotify doesn't accept that key. Make a new one." } else { "" }
                     v.spacer("k1", .Fill, px(6.0))
-                    line(mut v, "bad", bad, .Fill, type_of(14.0, REGULAR, BRIGHT))
+                    line(mut v, "bad", bad, .Fill, type_of(14.0, REGULAR, s.skin().bright))
                 }
                 .Fetch => {
                     let far = if s.solo.state is .Fetching { done, total } && total > 0 { done.to_f32() / total.to_f32() } else { 0.0 }
                     v.stack("bar", ui.Box { h: px(6.0), style: v.style(ui.Style { corners: .Capsule, bg: .Some(white(0.1)) }) }) { v =>
-                        if far > 0.0 { v.rect("on", ui.Box { w: px((w - 72.0) * far), h: px(6.0), style: v.style(ui.Style { corners: .Capsule, bg: .Some(ink(BRIGHT)) }) }) }
+                        if far > 0.0 { v.rect("on", ui.Box { w: px((w - 72.0) * far), h: px(6.0), style: v.style(ui.Style { corners: .Capsule, bg: .Some(ink(s.skin().bright)) }) }) }
                     }
                 }
                 .Pair => line(mut v, "help", if s.solo.waited < 25 { "Waiting for Spotify…" } else { "Not in the list? Both must be on the same Wi-Fi. Then quit Spotify and open it again." }, .Fill, type_of(14.0, REGULAR, DIM))

@@ -1,0 +1,93 @@
+namespace bloodify
+
+fn State.player_color(s: State, look: Look) -> ui.Color {
+    if s.mods.art_color && s.song_now() is .Some(x) && look.covers.tint(x.cover) is .Some(t) {
+        return mix(ink(s.skin().panel), ink(t), 0.35)
+    }
+    ink(s.skin().panel)
+}
+
+fn State.wave_info(s: State) -> f32 {
+    if s.w < 640.0 { 68.0 } else if s.w < 1080.0 { 180.0 } else { std.f32.min(s.w * 0.21, 336.0) }
+}
+
+fn State.wave_tools(s: State) -> f32 {
+    if s.slim() { 48.0 } else if s.w < 1080.0 { 214.0 } else { 312.0 }
+}
+
+fn State.wave_width(s: State) -> f32 {
+    let controls: f32 = if s.w >= 1080.0 { 234.0 } else { 142.0 }
+    std.f32.max(64.0, s.w - s.wave_info() - s.wave_tools() - controls - 36.0)
+}
+
+fn draw_wave(mut v: ui.View<Msg>, s: State, w: f32) {
+    let ms = if s.song_now() is .Some(song) { song.ms } else { 0 }
+    let at = s.done()
+    let hot = s.play.hover is .Some(_) || s.play.held is .Some(_)
+    let preview = if s.play.held is .Some(x) { x } else { s.play.hover ?? at }
+    let color = ink(s.skin().bright)
+    let bars = std.num.clamp((w / if s.mods.solid_wave { 1.6 } else { 3.6 }).to_u64(), 12, BUCKETS)
+    v.col("overview", ui.Box { w: px(w), h: px(62.0) }) { v =>
+        v.stack("wave", ui.Box { w: px(w), h: px(44.0) }) { v =>
+            v.button_box("seek", "Seek in track", .Fill, .Fill, v.style(ui.Style { bg: .Some(ui.Color.clear()), pad: ui.Insets.zero(), font: ui.Font.sized(0.0, 0) }), .SeekBy(5))
+            v.describe(0, clock(s.play.at_ms))
+            v.on_drag { e => match e.kind {
+                .Cancel => .Some(.CancelSeek)
+                .End => .Some(.Seek(e.ratio_x()))
+                _ => .Some(.Slide { name: "vein", to: e.ratio_x() })
+            } }
+            v.on_key(.Left, ui.Mods {}, .SeekBy(-5))
+            v.on_key(.Right, ui.Mods {}, .SeekBy(5))
+            v.canvas("levels", ui.Size { w, h: 44.0 }) { mut c, _ =>
+                let step = w / bars.to_f32()
+                let light = ink(0xd7d3de)
+                let dim = white(0.46)
+                let needle = at * w
+                for i in 0..bars {
+                    let x = (i.to_f32() + 0.5) * step
+                    let level = s.play.wave.level(i, bars)
+                    let between = hot && x >= std.f32.min(needle, preview * w) && x <= std.f32.max(needle, preview * w)
+                    let fg = if between { light } else if x < needle { color } else { dim }
+                    // A plain line means unmeasured audio, including Soloist playback.
+                    if level < 0.0 {
+                        c.line(ui.canvas.Pt.new(x - step * 0.5, 22.0), ui.canvas.Pt.new(x + step * 0.5, 22.0), ui.canvas.StrokeStyle { width: 2.0, ink: fg })
+                    } else {
+                        let half = 1.0 + 17.0 * std.f32.min(1.0, std.f32.sqrt(level * 1.65))
+                        c.line(ui.canvas.Pt.new(x, 22.0 - half), ui.canvas.Pt.new(x, 22.0 + half), ui.canvas.StrokeStyle { width: if s.mods.solid_wave { step + 0.65 } else { step * 0.64 }, caps: ui.CAP_ROUND, ink: fg })
+                    }
+                }
+                if ms > 0 {
+                    for mark in [s.play.a, s.play.b] {
+                        if mark is .Some(t) {
+                            let x = w * t.to_f32() / ms.to_f32()
+                            c.line(ui.canvas.Pt.new(x, 2.0), ui.canvas.Pt.new(x, 42.0), ui.canvas.StrokeStyle { width: 2.0, ink: ink(0xffbf55) })
+                        }
+                    }
+                    let pos = std.f32.clamp(preview * w, 1.0, w - 1.0)
+                    c.line(ui.canvas.Pt.new(pos, 1.0), ui.canvas.Pt.new(pos, 43.0), ui.canvas.StrokeStyle { width: 2.0, ink: if hot { ink(TEXT) } else { color } })
+                }
+            }
+            v.decorative()
+        }
+        v.on_input { move e => match e.kind {
+            .Move => .Send(.HoverTime(.Some(std.f32.clamp(e.x / w, 0.0, 1.0))))
+            .Leave => .Send(.HoverTime(.None))
+            _ => .Pass
+        } }
+        v.row("times", ui.Box { h: px(18.0), align: .Center }) { v =>
+            let seek = (ms.to_f64() * preview.to_f64()).to_u64()
+            line(mut v, "elapsed", clock(if hot { seek } else { s.play.at_ms }), .Hug, type_of(12.5, DIGITS, if hot { s.skin().bright } else { DIM }))
+            v.space()
+            if w > 210.0 {
+                if s.play.end_here {
+                    line(mut v, "timer", "Stops after track", .Hug, type_of(12.0, HALF, s.skin().bright))
+                } else if s.mods.loop_ab && s.play.a is .Some(a) {
+                    let text = if s.play.b is .Some(b) { "A ${clock(a)}  B ${clock(b)}" } else { "A ${clock(a)}" }
+                    words_button(mut v, "loop", text, type_of(12.0, DIGITS, 0xffbf55), .LoopClear)
+                }
+                v.space()
+            }
+            line(mut v, "total", clock(ms), .Hug, type_of(12.5, DIGITS, DIM))
+        }
+    }
+}

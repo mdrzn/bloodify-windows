@@ -1,0 +1,117 @@
+namespace bloodify
+
+const THEMES: u64 = 6
+const CUSTOM_HEIGHT: f32 = 1282.0
+struct Skin { name: str, bg: u32, panel: u32, side: u32, tint: u32, accent: u32, bright: u32 }
+
+fn skin_at(n: u64) -> Skin {
+    match n {
+        1 => Skin { name: "Mint", bg: 0x0c1010, panel: 0x121918, side: 0x090d0d, tint: 0x105742, accent: 0x26cc89, bright: 0x5de6ac }
+        2 => Skin { name: "Nord", bg: 0x202530, panel: 0x262d3b, side: 0x1b202b, tint: 0x386682, accent: 0x81b9de, bright: 0x96deef }
+        3 => Skin { name: "Mocha", bg: 0x1e1e2e, panel: 0x181825, side: 0x11111b, tint: 0x7d529c, accent: 0xcba6f7, bright: 0xf5c2e7 }
+        4 => Skin { name: "Amber", bg: 0x120f0c, panel: 0x1a1610, side: 0x0d0a07, tint: 0x85451d, accent: 0xef9537, bright: 0xffc674 }
+        5 => Skin { name: "Mono", bg: 0x000000, panel: 0x101010, side: 0x060606, tint: 0x424242, accent: 0xdddddd, bright: 0xffffff }
+        _ => Skin { name: "Blood", bg: BACK, panel: 0x0e0a0b, side: 0x070505, tint: 0x8a0a1e, accent: BLOOD, bright: BRIGHT }
+    }
+}
+fn State.skin(s: State) -> Skin {
+    let skin = skin_at(s.mods.theme)
+    if s.mods.accent != 0 { skin.accent = s.mods.accent; skin.bright = s.mods.accent }
+    skin
+}
+
+fn accent_text(rgb: u32) -> str {
+    if rgb == 0 || rgb > 0xffffff { return "" }
+    let bytes: [u8; 3] = [(rgb >> 16).to_u8(), ((rgb >> 8) & 255).to_u8(), (rgb & 255).to_u8()]
+    "#${std.enc.hex_str(bytes)}"
+}
+
+fn read_accent(text: str) -> Option<u32> {
+    let hex = text.trim()
+    let digits = if hex.starts_with("#") { hex[1..hex.len()].clone() } else { hex.clone() }
+    if digits.len() != 6 { return .None }
+    let b = std.enc.hex_decode_vec(digits) ?? return .None
+    if b.len() != 3 { return .None }
+    let (r,g,blue) = (b[0].to_u32(), b[1].to_u32(), b[2].to_u32())
+    // Keep colored text legible against dark backgrounds.
+    if r * 3 + g * 6 + blue < 1040 { return .None }
+    .Some(r * 65536 + g * 256 + blue)
+}
+
+fn draw_accent(mut v: ui.View<Msg>, s: State) {
+    let invalid = !s.accent_input.is_empty() && read_accent(s.accent_input) is .None
+    v.row("accent", ui.Box { h: px(72.0), align: .Center, gap: 10.0, pad: ui.Insets.xy(8.0, 0.0) }) { v =>
+        setting(mut v, "label", "Accent color", if invalid { "Use a bright six-digit hex color." } else { "Blank uses the theme color." })
+        v.rect("swatch", ui.Box { w: px(18.0), h: px(18.0), style: v.style(ui.Style { corners: .Circle, bg: .Some(ink(s.skin().bright)) }) })
+        v.col("edit", ui.Box { w: px(104.0), h: px(34.0) }) { v =>
+            v.field("hex", "#RRGGBB", s.accent_input, ui.FieldSpec { h: px(34.0), style: v.style(ui.Style { radius: 7.0, bg: .Some(white(0.10)), border_w: 1.0, border: .Some(if invalid { ink(BRIGHT) } else { white(0.23) }), color: .Some(ink(TEXT)), pad: in_field(10.0, 34.0, 14.0), font: ui.Font.sized(14.0, DIGITS) }) }) { move t => .Accent(t) }
+        }
+        icon(mut v, s.way(), "clear", "xmark", "Use theme accent", 28.0, 12.0, DIM, .Accent(""))
+    }
+}
+
+fn option_row(mut v: ui.View<Msg>, s: State, key: str, title: str, note: str, on: bool, feature: Feature) {
+    let bright = s.skin().bright
+    v.stack(key, ui.Box { h: px(62.0) }) { v =>
+        unseen(mut v, "toggle", if on { "Disable $title" } else { "Enable $title" }, ui.Style { radius: 8.0, bg: .Some(ui.Color.clear()), hover_bg: .Some(white(0.08)) }, .Custom(feature))
+        v.row("line", ui.Box { h: .Fill, gap: 12.0, align: .Center, pad: ui.Insets.xy(8.0, 0.0) }) { v =>
+            v.decorative()
+            setting(mut v, "label", title, note)
+            v.row("rail", ui.Box { w: px(38.0), h: px(22.0), align: .Center, justify: if on { .End } else { .Start }, pad: ui.Insets.all(3.0), style: v.style(ui.Style { corners: .Capsule, bg: .Some(if on { ink(bright) } else { white(0.28) }) }) }) { v =>
+                v.rect("dot", ui.Box { w: px(16.0), h: px(16.0), style: v.style(ui.Style { corners: .Circle, bg: .Some(if on { ink(BACK) } else { ink(TEXT) }) }) })
+            }
+        }
+    }
+}
+
+fn section_label(mut v: ui.View<Msg>, s: State, key: str, title: str) {
+    v.row(key, ui.Box { h: px(46.0), gap: 14.0, align: .Center }) { v =>
+        line(mut v, "heading", title, .Hug, type_of(16.0, BOLD, s.skin().bright))
+        v.rect("rule", ui.Box { h: px(1.0), style: v.style(ui.Style { bg: .Some(white(0.18)) }) })
+    }
+}
+
+fn draw_customize(mut v: ui.View<Msg>, look: Look, s: State) {
+    v.col("mods", ui.Box { h: .Fill, max_w: 780.0, pad: ui.Insets { left: 24.0, right: 24.0, top: PAGE_TOP, bottom: 0.0 } }) { v =>
+        v.row("top", ui.Box { h: px(54.0), align: .Center, gap: 12.0 }) { v =>
+            v.text_box("title", "Customize", .Fill, px(52.0), v.style(type_of(38.0 * look.title, if s.mods.plain_titles { BOLD } else { TITLES }, TEXT)))
+            pill(mut v, "reset", "Reset to defaults", "", false, .Custom(.Reset))
+        }
+        line(mut v, "intro", "Changes apply immediately to this PC.", .Fill, type_of(14.5, REGULAR, DIM))
+        section_label(mut v, s, "theme", "Color theme")
+        for r in 0u64..2 {
+            v.row_at("palettes", r, ui.Box { h: px(52.0), gap: 8.0 }) { v =>
+                for c in 0u64..3 {
+                    let i = r * 3 + c
+                    let skin = skin_at(i)
+                    let selected = s.mods.theme == i
+                    v.stack_at("swatch", i, ui.Box { w: .Fill, h: px(44.0) }) { v =>
+                        unseen(mut v, "set", "Theme ${skin.name}", ui.Style { bg: .Some(ink(skin.panel)), hover_bg: .Some(ink(skin.tint)), border: .Some(if selected { ink(skin.bright) } else { white(0.18) }), border_w: if selected { 2.0 } else { 1.0 }, radius: 9.0 }, .Theme(i))
+                        v.row("label", ui.Box { h: .Fill, gap: 8.0, align: .Center, justify: .Center }) { v =>
+                            v.decorative()
+                            v.rect("sample", ui.Box { w: px(12.0), h: px(12.0), style: v.style(ui.Style { corners: .Circle, bg: .Some(ink(skin.bright)) }) })
+                            line(mut v, "name", skin.name, .Hug, type_of(14.5, HALF, TEXT))
+                        }
+                    }
+                }
+            }
+        }
+        draw_accent(mut v, s)
+        section_label(mut v, s, "playback", "Playback")
+        option_row(mut v, s, "wave", "Waveform seek bar", "Controls on the left. Drag to seek.", s.mods.wave, .Wave)
+        if s.mods.wave { option_row(mut v, s, "solid", "Solid waveform", "Join the bars into a continuous shape.", s.mods.solid_wave, .SolidWave) }
+        option_row(mut v, s, "loop", "A–B loop", "Press B for start, end and clear.", s.mods.loop_ab, .LoopAB)
+        option_row(mut v, s, "sleep", "End-of-track timer", "Set it from the tray or the playing track.", s.mods.sleep_end, .SleepEnd)
+        option_row(mut v, s, "words", "Lyrics timing", "Adjust each track in the lyrics panel.", s.mods.sync_words, .SyncWords)
+        section_label(mut v, s, "library", "Library")
+        option_row(mut v, s, "marks", "Local bookmarks", "Right-click to save, Ctrl+5 to open.", s.mods.bookmarks, .Bookmarks)
+        option_row(mut v, s, "check", "Check for duplicates", "Check loaded playlist rows before adding.", s.mods.check_add, .CheckAdd)
+        option_row(mut v, s, "copy", "Copy selected tracks", "Ctrl+C for links, Ctrl+Shift+C for artist and title.", s.mods.copy_many, .CopyMany)
+        section_label(mut v, s, "layout", "Appearance")
+        option_row(mut v, s, "dense", "Compact rows", "Fit more tracks in playlists and search results.", s.mods.compact, .Compact)
+        option_row(mut v, s, "art", "Hide track artwork", "Keep album art out of track lists.", s.mods.hide_art, .HideArt)
+        option_row(mut v, s, "sans", "Sans serif titles", "Use Geist for headings.", s.mods.plain_titles, .PlainTitles)
+        option_row(mut v, s, "tint", "Album colors", "Tint the player and page with the current cover.", s.mods.art_color, .ArtColor)
+        option_row(mut v, s, "big", "Cover mini player", "Show larger artwork in the floating player.", s.mods.poster, .Poster)
+    }
+}

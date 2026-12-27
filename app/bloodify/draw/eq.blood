@@ -25,7 +25,7 @@ fn draw_eq(mut v: ui.View<Msg>, s: State) {
 fn draw_eq_page(mut v: ui.View<Msg>, look: Look, s: State) {
     v.col("h", ui.Box { h: .Fill, max_w: 900.0, pad: ui.Insets { left: 32.0, top: PAGE_TOP, right: 32.0, bottom: 0.0 } }) { v =>
         v.row("top", ui.Box { h: px(64.0), gap: 16.0, align: .Center }) { v =>
-            v.text_box("t", "Equalizer", .Fill, px(64.0), v.style(type_of(46.0 * look.title, TITLES, 0xffffff)))
+            v.text_box("t", "Equalizer", .Fill, px(64.0), v.style(type_of(46.0 * look.title, if s.mods.plain_titles { BOLD } else { TITLES }, 0xffffff)))
             v.describe_heading()
             ui.kit.switch(mut v, "on", "", s.eq_on, Msg.EqOn, .Dark)
         }
@@ -51,11 +51,11 @@ fn draw_curve(mut v: ui.View<Msg>, s: State, w: f32, h: f32) {
                 let p = ui.canvas.Pt.new(i.to_f32() / n.to_f32() * w, eq_y(s.eq.response_db(hz) - s.eq.preamp, h))
                 let mid = eq_y(0.0, h)
                 // What is raised or lowered is filled, fading to the middle.
-                let fill = ink(BLOOD, if live { 0.42 } else { 0.1 })
-                let none = ink(BLOOD, 0.02)
+                let fill = ink(s.skin().accent, if live { 0.42 } else { 0.1 })
+                let none = ink(s.skin().accent, 0.02)
                 c.tri(was, p, ui.canvas.Pt.new(p.x, mid), fill, fill, none, 0)
                 c.tri(was, ui.canvas.Pt.new(p.x, mid), ui.canvas.Pt.new(was.x, mid), fill, none, none, 0)
-                c.line(was, p, ui.canvas.StrokeStyle { width: 3.0, ink: if live { ink(BRIGHT) } else { ink(FAINT) }, caps: ui.CAP_ROUND })
+                c.line(was, p, ui.canvas.StrokeStyle { width: 3.0, ink: if live { ink(s.skin().bright) } else { ink(FAINT) }, caps: ui.CAP_ROUND })
                 was = p
             }
         }
@@ -91,7 +91,7 @@ fn draw_curve(mut v: ui.View<Msg>, s: State, w: f32, h: f32) {
         v.row_ix(r, ui.Box { h: px(34.0), gap: 6.0, align: .Center }) { v =>
             for i in r * 6..r * 6 + 6 {
                 let on = s.preset == i
-                v.row_ix(i, ui.Box { h: px(28.0), align: .Center, justify: .Center, style: v.style(ui.Style { corners: .Capsule, bg: .Some(if on { ink(BLOOD) } else { white(0.07) }), hover_bg: .Some(if on { ink(BRIGHT) } else { white(0.14) }) }) }) { v =>
+                v.row_ix(i, ui.Box { h: px(28.0), align: .Center, justify: .Center, style: v.style(ui.Style { corners: .Capsule, bg: .Some(if on { ink(s.skin().accent) } else { white(0.07) }), hover_bg: .Some(if on { ink(s.skin().bright) } else { white(0.14) }) }) }) { v =>
                     v.on_click(.EqPreset(i))
                     v.text("t", preset_name(i), v.style(type_of(14.0, HALF, if on { 0xffffff } else { 0xc9bfc1 })))
                 }

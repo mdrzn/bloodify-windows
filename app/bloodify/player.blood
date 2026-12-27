@@ -47,7 +47,7 @@ pub struct Now {
 pub fn Now.since(n: Now, t: u64) -> u64 { if n.playing && t > n.at_ns { std.num.min(t - n.at_ns, 150_000_000) } else { 0 } }
 
 /// The last half second that was written to the speaker, a fifth of it not heard yet: the visuals take what is heard.
-pub struct Ring { priv data: Vec<f32>, pub end: u64 = 0, pub turn: u64 = 0 }
+pub struct Ring { pub overview: Overview = Overview {}, priv data: Vec<f32>, pub end: u64 = 0, pub turn: u64 = 0 }
 pub fn Ring.new() -> Ring { Ring { data: Vec.filled(RING * 2, 0.0) } }
 const RING: u64 = 22_050
 
@@ -509,7 +509,15 @@ pub fn Deck.fill(mut d: Deck, ring: std.sync.Mutex<Ring>, errands: std.sync.Chan
     for _ in 0u64..64 {
         if d.sent < d.block.len() {
             let took: u64 = if d.speaker is .Some(s) { s.write(d.block[d.sent..d.block.len()]) } else { return }
-            if took > 0 { ring.with { mut r => r.add(d.block[d.sent..d.sent + took * 2]) } }
+            if took > 0 {
+                ring.with { mut r =>
+                    let samples = d.block[d.sent..d.sent + took * 2]
+                    r.add(samples)
+                    if r.overview.ticket != 0 && d.follows is .None {
+                        r.overview.write(d.heard_ticket, d.base + d.written - d.began, samples)
+                    }
+                }
+            }
             d.sent += took * 2
             d.written += took
             if d.sent < d.block.len() { return }
