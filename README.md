@@ -32,7 +32,7 @@ The built-in player includes a ten-band equalizer, lyrics when available, and fo
 
 ## Customization on this branch
 
-These options are in the source build after preview 1. Open **Settings → Customize** with **Ctrl+,** and the **Customize** button. Everything starts off, including on an upgrade. **Reset to defaults** restores the original player and keeps your local bookmarks and lyric timings.
+These options are in the source build after preview 1. Press **Ctrl+,** to open Settings and choose **Customize**. Everything starts off, including on an upgrade. **Reset to defaults** restores the original player and keeps your local bookmarks and lyric timings.
 
 ![Windows customization page with the Mocha theme](docs/windows-customize.png)
 
@@ -45,7 +45,7 @@ These options are in the source build after preview 1. Open **Settings → Custo
 
 ![Waveform and seek position for a local stereo test file](docs/windows-wave.png)
 
-The waveform uses actual audio levels. A background worker scans the current local file up to one hour long. For longer files and built-in Spotify playback, the player fills the waveform as it plays. Unmeasured regions stay flat and seekable. Soloist supplies no audio levels, so its timeline stays flat. The overview lives in memory for the current play and does not request another stream.
+The waveform uses actual audio levels. For local tracks up to an hour long, a background worker scans the whole file. For longer files and built-in Spotify playback, the player fills the waveform as it plays. Unmeasured regions stay flat and seekable. Soloist supplies no audio levels, so its timeline stays flat. The overview lives in memory for the current play and does not request another stream.
 
 ### Library
 
