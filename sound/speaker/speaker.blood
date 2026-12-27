@@ -1,4 +1,4 @@
-/// The speaker: samples in, sound out of whatever the Mac plays on. Nothing here waits: `write`
+/// Plays samples through the default output device. Nothing here waits: `write`
 /// takes what fits, and wishes such as `pause` are granted by the audio callback a moment later.
 ///
 /// When another output is chosen it goes there after a second; for that long the old one plays on, as
@@ -28,7 +28,7 @@ pub struct SpeakerState {
     pub playing: bool
     /// It paused by itself because its device went away. `resume` plays on, wherever that is now.
     pub unplugged: bool
-    /// Why macOS wouldn't start any output, tried for six seconds, or 0. It is paused then. A device
+    /// The output device error after retrying startup, or 0. It is paused then. A device
     /// that vanished is never an error.
     pub error: i32
 }
@@ -50,7 +50,7 @@ struct RawState {
 /// in front of the speaker answers that much later too; less is quicker, and runs dry sooner.
 pub const ROOM: u64 = 8820
 
-/// Opens the Mac's current output, paused, with place for `room` frames. Nothing sounds before `resume`.
+/// Opens the current output, paused, with place for `room` frames. Nothing sounds before `resume`.
 pub fn Speaker.open(room: u64) -> Speaker needs { Mac } fails { Error } {
     let s = Speaker.silent(room)?
     let code = Mac.speaker_connect(s.handle)

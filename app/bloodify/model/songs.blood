@@ -91,7 +91,7 @@ pub const LOCAL: str = "bloodify:local"
 pub fn Card.is_liked(c: Card) -> bool { c.uri != LIKED && c.cover.contains("/liked-songs/") }
 pub fn without_liked(cs: Vec<Card>) -> Vec<Card> { [c.clone() for c in cs if !c.is_liked()] }
 
-/// A page with songs: a playlist, an album, an artist, Liked Songs, the files on this Mac.
+/// A page with songs: a playlist, an album, an artist, Liked Songs, the files on this PC.
 @derive(std.Json, bind.Pack)
 pub struct List {
     pub uri: str

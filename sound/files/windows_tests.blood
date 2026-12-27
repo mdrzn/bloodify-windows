@@ -1,0 +1,47 @@
+namespace sound
+
+// The Windows source reader reports approximate times for variable-rate
+// streams. Compare several jumps on a longer file against a continuous read.
+@target(os: "windows")
+test "Windows exact seeks on FLAC and VBR MP3 across decoder and resampler blocks" {
+    provide { std.sys.Host, Mac } {
+        let dir = std.r#test.TempDir.with_prefix("sound-seeks")?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        for name in ["L'été 48.flac", "L'été 48.mp3"] {
+            let path = dir.join(name)?
+            let args: Vec<str> = ["-f", "lavfi", "-i", "aevalsrc=0.25*sin(2*PI*(200+90*t)*t)|0.1*sin(2*PI*440*t):s=48000:d=11.7"]
+            if name.ends_with("mp3") { args.push("-q:a"); args.push("4") }
+            args.push(path.clone())
+            ffmpeg(args)?
+            let f = File.open(path)?
+            defer f.close()
+            let original = read_all(mut f)?
+            assert f.length() == 515_970 && original.len() == 2 * f.length()
+            let block: Vec<f32> = Vec.filled(4096, 0.0)
+            for at in [120_000u64, 283_998, 72_000, 480_001, 50, 0] {
+                f.seek(at)?
+                assert f.read(mut block)? == 2048
+                assert same_bits(block, original[2 * at..2 * at + 4096])
+            }
+            // A second jump before any reads also invalidates pending state.
+            f.seek(300_000)?
+            f.seek(444_000)?
+            assert f.read(mut block)? == 2048
+            assert same_bits(block, original[888_000..892_096])
+        }
+    }
+}
+
+@target(os: "windows")
+test "Windows rejects truncated AIFF audio" {
+    provide { std.sys.Host, Mac } {
+        let dir = std.r#test.TempDir.with_prefix("sound-truncated")?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let path = dir.join("short.aiff")?
+        ffmpeg(["-f", "lavfi", "-i", "sine=440:d=0.1", path.clone()])?
+        let data = std.sys.Fs.read(path)?
+        data.truncate(data.len() - 3)
+        std.sys.Fs.write(path, data)?
+        assert open_error(path) is .Some(.NotSound)
+    }
+}

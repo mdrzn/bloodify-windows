@@ -1,0 +1,103 @@
+/// The Windows UI composites the scope itself. Move only meter values across
+/// threads. The WASAPI worker never waits for a display frame.
+namespace bloodify
+
+fn windows_screen(inbox: std.sync.Channel<ToScreen>, news: std.sync.Channel<News>, now: std.sync.Mutex<Now>, ring: std.sync.Mutex<Ring>, frame: std.sync.Mutex<Frame>, wake: () -> ()) needs { MacAny, std.sys.Clock } {
+    let hand = Hand { ear: [], turn: 0, heard: 0, part: [] }
+    let on = false
+    let told = false
+    let next: u64 = 0
+    loop {
+        let t = std.sys.Clock.now()
+        let nap: u64 = if !on { 3_600_000_000_000 } else if next > t { next - t } else { 0 }
+        let m = if nap == 0 { std.Result.ok(inbox.try_recv()) } else {
+            let r = inbox.recv_timeout(nap)
+            if r is .Err(.Closed) { return }
+            std.Result.ok(move r)
+        }
+        if move m is .Some(x) {
+            match x {
+                .Quit => return
+                .Off => {
+                    on = false
+                    hand = Hand { ear: [], turn: 0, heard: 0, part: [] }
+                }
+                .On { .. } => {
+                    if !told {
+                        let looks: Vec<LookInfo> = [
+                            LookInfo { id: "orbit", name: "Orbit", about: "A radial spectrum around the downbeat" },
+                            LookInfo { id: "trace", name: "Trace", about: "The stereo waveform" },
+                            LookInfo { id: "columns", name: "Columns", about: "128 frequency bands" },
+                            LookInfo { id: "bloom", name: "Bloom", about: "A ring that follows the waveform" },
+                        ]
+                        let _ = news.try_send(.Looks(looks))
+                        told = true
+                    }
+                    if hand.ear.is_empty() { hand.ear.push(visuals.Ear.new()) }
+                    on = true
+                    next = 0
+                }
+                _ => {}
+            }
+            continue
+        }
+        if !on { continue }
+        let at = std.sys.Clock.now()
+        let n = now.with { mut x => x }
+        if MacAny.visible() == 0 { next = at + 250_000_000; continue }
+        let before = hand.heard
+        if n.turn != hand.turn { hand.ear[0].forget() }
+        hand.listen(n, at, ring)
+        next = at + if n.playing { 30_000_000 } else { 160_000_000 }
+        if hand.heard == before && !n.playing { continue }
+        let levels = hand.ear[0].spectrum()
+        let wave = hand.ear[0].waveform()
+        let signals = hand.ear[0].signals()
+        frame.with { mut f =>
+            for k in 0u64..128 { f.bins[k] = levels[k] }
+            for k in 0u64..256 { f.wave[k] = wave[k] }
+            f.pulse = signals.bass
+            f.n += 1
+        }
+        wake()
+    }
+}
+
+fn draw_scope(mut v: ui.View<Msg>, s: State, f: Frame) {
+    let (w,h) = (s.w, s.h)
+    let size = std.f32.min(w,h)
+    let k = s.looks.at
+    let dark = ink(if k == 1 { 0x061d28 } else { 0x300913 })
+    let bright = ink(if k == 1 { 0x6cebe1 } else { 0xff4659 })
+    v.rect("backdrop", ui.Box { h: .Fill, style: v.style(ui.Style { gradient: .Some(ui.Gradient { from: dark, to: ink(0x040307), vertical: true }) }) })
+    v.canvas("scope", ui.Size { w, h }) { mut c, _ =>
+        let last = ui.canvas.Pt.new(0.0, h * 0.5)
+        for i in 0u64..256 {
+            let a = i.to_f32() / 256.0
+            let e = std.f32.clamp(f.bins[i / 2], 0.0, 1.0)
+            let color = mix(bright, ink(0xffeccd), std.f32.clamp(e + a * 0.32, 0.0, 1.0))
+            let st = ui.canvas.StrokeStyle { width: if k == 2 { w * 0.005 } else { 3.0 }, ink: color, caps: ui.CAP_ROUND }
+            if k == 1 {
+                let p = ui.canvas.Pt.new(w * a, h * (0.50 + f.wave[i] * 0.37))
+                if i > 0 { c.line(last, p, st) }
+                last = p
+            } else if k == 2 {
+                if i % 2 == 0 {
+                    let x = w * (0.037 + 0.93 * a)
+                    c.line(ui.canvas.Pt.new(x,h * 0.75), ui.canvas.Pt.new(x,h * (0.74 - e * 0.55)), st)
+                }
+            } else {
+                let angle = a * 6.2831853
+                let r = size * (0.21 + 0.045 * f.pulse)
+                let outer = r + size * (if k == 3 { f.wave[i] * 0.14 } else { 0.02 + e * 0.16 })
+                let p = ui.canvas.Pt.new(w * 0.5 + outer * angle.sin(), h * 0.5 - outer * angle.cos())
+                if k == 3 {
+                    if i > 0 { c.line(last, p, st) }
+                    last = p
+                } else {
+                    c.line(ui.canvas.Pt.new(w * 0.5 + r * angle.sin(), h * 0.5 - r * angle.cos()), p, st)
+                }
+            }
+        }
+    }
+}

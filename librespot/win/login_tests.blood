@@ -1,0 +1,12 @@
+namespace librespot
+
+test "Windows can bind a browser callback and cancel it before starting a session" {
+    if std.os.target_os() != 2 { return }
+    provide { std.sys.Host, Journal.Quiet } {
+        let sign_in = (try BrowserLogin.begin()).ok()
+        if move sign_in is .Some(b) {
+            assert b.url.starts_with("https://accounts.spotify.com/authorize?")
+            b.cancel()
+        } else { assert false }
+    }
+}

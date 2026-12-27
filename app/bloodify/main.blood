@@ -30,9 +30,14 @@ pub struct Mode {
 
 struct Dirs { state: str, cache: str, visuals: str, covers: str, fonts: str, made_up: str }
 
+priv fn windows_state() -> str needs { std.sys.Env } {
+    let dir = std.sys.Env.var("LOCALAPPDATA") ?? std.sys.Env.var("USERPROFILE") ?? "."
+    std.path.join(dir, "Bloodify")
+}
+
 priv fn dirs(m: Mode) -> Dirs needs { std.sys.Env, std.sys.Fs, MacWindow } {
     let home = std.sys.Env.var("HOME") ?? "/tmp"
-    let (state, cache) = if m.home.is_empty() { ("$home/Library/Application Support/Bloodify", "$home/Library/Caches/Bloodify") } else { (m.home.clone(), "${m.home}/cache") }
+    let (state, cache) = if m.home.is_empty() && std.os.target_os() == 2 { (windows_state(), "${windows_state()}/cache") } else if m.home.is_empty() { ("$home/Library/Application Support/Bloodify", "$home/Library/Caches/Bloodify") } else { (m.home.clone(), "${m.home}/cache") }
     let b: [u8; 1024] = [0; 1024]
     let n = MacWindow.resources(mut b)
     let res = std.text.from_utf8_lossy(b[0..n])
@@ -116,7 +121,10 @@ pub fn run_app(move mode: Mode, each: (u64, State) -> bool) -> u8 needs { libres
         let t3 = fork { provide { std.tasks.PoolTasks } { work_on(d.covers, d.made_up, chores, painted, news) { MacAny.wake() } } }
         let t4 = fork { provide { std.tasks.PoolTasks } { work_on(d.covers, d.made_up, chores, painted, news) { MacAny.wake() } } }
         let t5 = fork { solo_on(quiet, soloist.Config { folder: "${d.state}/soloist", cache: "${d.cache}/soloist", entry: if quiet { "Bloodify Soloist test" } else { "Bloodify Soloist" }, testing: quiet }, solo, news, told, now, ring) { MacAny.wake() } }
-        let t7 = fork { provide { visuals.metal.Mtl } { screen_on(d.visuals, screen, news, now, ring, frame) { MacAny.wake() } } }
+        let t7 = fork {
+            if std.os.target_os() == 2 { windows_screen(screen, news, now, ring, frame) { MacAny.wake() } }
+            else { provide { visuals.metal.Mtl } { screen_on(d.visuals, screen, news, now, ring, frame) { MacAny.wake() } } }
+        }
 
         if s.place is .List(u) { let _ = library.try_send(.Ask(.List(u.clone()))) }
         s.tell_volume()
@@ -130,6 +138,7 @@ pub fn run_app(move mode: Mode, each: (u64, State) -> bool) -> u8 needs { libres
         if !mode.quiet { MacWindow.leave() }
         let _ = deck.try_send(.Quit)
         let _ = library.try_send(.Quit)
+        std.sync.Channel.close(library)
         let _ = screen.try_send(.Quit)
         let _ = solo.try_send(.Quit)
         std.sync.Channel.close(chores)
@@ -158,6 +167,8 @@ priv fn window_loop(
     defer look.close()
     let l = Lines { line: (0, 0, 0), line_at: (0, 0), hands: Hands.new(), keeper: Keeper.new(s), size: (0, 0), shown: (0, false, 0) }
     let dressed = false
+    let compact = false
+    let size_before = (mode.w, mode.h)
     let turns: u64 = 0
     let script: u64 = 0
     let slot = ui.ExternalSlot { raw: 1 }
@@ -197,22 +208,40 @@ priv fn window_loop(
         }
         s.today_ms = std.time.wall_ns() / 1_000_000
         s.hour = if (try std.time.local(std.time.Timestamp { ns: std.time.wall_ns() })).ok() is .Some(z) { z.time.hour.to_u64() } else { 20 }
-        let line = s.line_of_mac(bare || mode.hidden)
+        let line: i32 = if std.os.target_os() == 2 { 0 } else { s.line_of_mac(bare || mode.hidden) }
         let line_new = line != look.apart
-        if line_new {
+        if line_new && std.os.target_os() != 2 {
             MacWindow.line(line | look.apart, s.play.at_ms.to_f64(), s.total().to_f64(), 0.0, s.zoom.to_f64(), std.bytes.of_str("${d.fonts}/geist-regular.ttf"))
             look.apart = line
             r.invalidate(ui.app.MAIN)
         }
         // Without a window nobody else asks for a look at the song.
-        let ticking = bare && s.play.on && !s.play.loading && !s.stage && !mode.hidden && MacAny.visible() != 0
+        let ticking = (bare || std.os.target_os() == 2) && s.play.on && !s.play.loading && !s.stage && !mode.hidden && MacAny.visible() != 0
         let scripted = script < mode.script.len()
         // The first round doesn't wait: the window is dressed after it.
         if turns < 3 { r.wake_now() }
+        if compact != s.mini && r.is_open(ui.app.MAIN) {
+            compact = s.mini
+            if compact { size_before = (s.w, s.h) }
+            s.w = if compact { 492.0 } else { size_before.0 }
+            s.h = if compact { 96.0 } else { size_before.1 }
+            let _ = r.with_window(ui.app.MAIN) { mut w =>
+                if compact {
+                    let _ = w.set_min_size(434.0, 92.0)
+                    w.set_logical_size(492, 96)
+                    let _ = w.set_window_level(.Floating)
+                } else {
+                    let _ = w.set_window_level(.Normal)
+                    let _ = w.set_min_size(960.0, 620.0)
+                    w.set_logical_size(size_before.0.to_u32(), size_before.1.to_u32())
+                }
+            }
+            r.invalidate(ui.app.MAIN)
+        }
         let on_ = r.next(
             mut s,
             { s, mut sh =>
-                sh.window_with(ui.app.MAIN, "Bloodify", ui.app.WindowSpec { kind: .Standard { initial_size: ui.app.Size.new(mode.w, mode.h), min: .Some(ui.app.Size.new(960.0, 620.0)), visible: !mode.window }, capacity: 1024 })
+                sh.window_with(ui.app.MAIN, "Bloodify", ui.app.WindowSpec { kind: .Standard { initial_size: ui.app.Size.new(mode.w, mode.h), min: .Some(if s.mini { ui.app.Size.new(434.0, 92.0) } else { ui.app.Size.new(960.0, 620.0) }), visible: !mode.window }, capacity: 1024 })
                 sh.on_change { i => .Resized { w: i.w, h: i.h, focused: i.focused, scale: i.scale } }
                 if scripted { sh.every("script", std.time.millis(mode.beat.to_i64()), .Nothing) }
                 if s.solo.open && (s.solo.state is .Unpaired) { sh.every("pair", std.time.seconds(1), .SoloWaited) }
@@ -225,7 +254,7 @@ priv fn window_loop(
         if !on_ { break }
         turns += 1
         // The window has drawn what the layers leave, or no longer show.
-        l.tell_line(s, d, look.apart, line_new, t)
+        if std.os.target_os() != 2 { l.tell_line(s, d, look.apart, line_new, t) }
         if !dressed && r.is_open(ui.app.MAIN) {
             dressed = true
             let _ = r.with_window(ui.app.MAIN) { mut w => set_type(mut w, kind, d.fonts) }
@@ -251,7 +280,7 @@ priv fn window_loop(
         loop {
             let what = MacWindow.next(mut value)
             if what == 0 { break }
-            if what == 40 {
+            if what == 41 { q.push(.Mini) } else if what == 42 { q.push(.Fullscreen) } else if what == 40 {
                 let b: [u8; 4096] = [0; 4096]
                 let k = MacWindow.path(mut b)
                 let dir = std.text.from_utf8_lossy(b[0..k])
@@ -315,7 +344,7 @@ priv fn window_loop(
             match move p {
                 .Missing(w) => look.covers.missing(w)
                 .Here(x) => {
-                    if x.want.big() && x.want.url == song_cover && !mode.quiet {
+                    if std.os.target_os() != 2 && x.want.big() && x.want.url == song_cover && !mode.quiet {
                         MacWindow.art(x.pixels, x.side)
                         l.shown = (0, true, 0)
                     }
@@ -352,7 +381,16 @@ priv fn window_loop(
         l.follow(mut s, look, screen, mode.quiet)
 
         // The visual's newest picture
-        if s.stage {
+        if std.os.target_os() == 2 {
+            if s.stage {
+                let latest = frame.with { mut f => f }
+                if latest.n != l.seen_frame {
+                    l.seen_frame = latest.n
+                    look.scope_frame = latest
+                    changed = true
+                }
+            }
+        } else if s.stage {
             let new = frame.with { mut f =>
                 if f.n != l.seen_frame && f.texture != 0 {
                     let _ = r.with_window(ui.app.MAIN) { mut w => let _ = w.bind_external(slot, .MetalTexture, f.texture, true) }
@@ -374,7 +412,7 @@ priv fn window_loop(
             l.busy = s.play.on
             MacWindow.busy(if l.busy { 1 } else { 0 })
             // Whoever began last plays: Bloodify inside Pi Roam pauses, and we do when it begins.
-            if l.busy && !mode.quiet { MacWindow.playing() }
+            if std.os.target_os() != 2 && l.busy && !mode.quiet { MacWindow.playing() }
         }
         if !mode.quiet { l.tell_mac(s, chores, t) }
         l.keeper.turn(s, d.state, chores, t)
@@ -389,7 +427,7 @@ priv fn window_loop(
         }
         // Nothing is drawn for a window that nobody sees; it is drawn once when it is seen again.
         // The clock's wish is only heard when the window is drawn.
-        let wants_ticks = bare && s.play.on && !s.play.loading && !s.stage && !mode.hidden && MacAny.visible() != 0
+        let wants_ticks = (bare || std.os.target_os() == 2) && s.play.on && !s.play.loading && !s.stage && !mode.hidden && MacAny.visible() != 0
         if wants_ticks != ticked {
             ticked = wants_ticks
             r.invalidate(ui.app.MAIN)
@@ -483,7 +521,7 @@ priv fn Lines.follow(mut l: Lines, mut s: State, look: Look, screen: std.sync.Ch
     let lights = !s.stage || s.awake
     if lights != l.lights {
         l.lights = lights
-        MacWindow.lights(if lights { 1 } else { 0 })
+        if std.os.target_os() != 2 { MacWindow.lights(if lights { 1 } else { 0 }) }
         if !lights { MacWindow.hide_pointer() }
     }
 }
@@ -554,7 +592,7 @@ pub const KEEP_SONGS: u64 = 500_000_000
 pub fn main() -> u8 {
     provide { std.sys.Host, std.tasks.PoolTasks, sound.Mac, librespot.MacCalls, librespot.Web.Mac, librespot.Vault.Mac("Bloodify", false), soloist.Mac, ui.WindowHost, ui.MacUnsafeHost, MacAny, Trail, MacWindow, visuals.metal.Mtl } {
         if MacWindow.alone() == 0 { return 0 }
-        let songs = "${std.sys.Env.var("HOME") ?? "/tmp"}/Library/Caches/Bloodify/songs"
+        let songs = if std.os.target_os() == 2 { "${windows_state()}/cache/songs" } else { "${std.sys.Env.var("HOME") ?? "/tmp"}/Library/Caches/Bloodify/songs" }
         provide { librespot.Disk.Mac(songs, KEEP_SONGS) } { run_app(Mode {}, { _ms, _s => true }) }
     }
 }

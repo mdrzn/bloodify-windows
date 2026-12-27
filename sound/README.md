@@ -1,6 +1,6 @@
 # sound
 
-An equalizer, local files as samples, and the Mac's speaker. Samples are interleaved stereo `f32` at 44,100 Hz everywhere.
+The equalizer, local file decoder and speaker run on macOS and Windows. Samples are interleaved stereo `f32` at 44,100 Hz everywhere.
 
 ```blood
 provide { sound.Mac } {
@@ -22,7 +22,7 @@ provide { sound.Mac } {
 
 - **`eq/`** is pure: ten bands (31 Hz to 16 kHz), a preamp, twelve presets, and a limiter behind them. Bands glide, so
   nothing clicks. Flat changes no bit. `Curve.response_db(hz)` is the curve to draw.
-- **`files/`** reads samples through macOS (`File`), and tags, cover and lyrics by itself (`read_tags`, `read_folder`).
+- **`files/`** decodes samples through `File`. Blood reads tags, art and lyrics with `read_tags` and `read_folder`.
 - **`speaker/`**: `write`, `pause`, `resume`, `flush`, `finish`, `volume`, `heard`, `state`. After a seek or for another
   song: `flush`, then write. `heard` counts from the last flush. At the end of the last song: `finish`.
 - **`tap/`** is another process's sound, for playing through Spotify's Soloist: taken before it is heard, passed through
@@ -36,8 +36,31 @@ provide { sound.Mac } {
   give `Speaker.open` less room for quicker, more for safer.
 - `volume` is a plain factor. For a slider, its square or cube feels even.
 - `File`, `Speaker` are linear: the compiler asks for `close`.
-- After a jump, AAC samples can differ in their last bit; every other format is the same to the bit.
-- A folder's lengths come from headers. An MP3 or `.aac` without one is reckoned; `File.length` is exact.
+- AAC decoding can vary slightly after a seek.
+- A folder's durations come from headers. A bare AAC stream or an MP3 without a Xing header can have an estimated duration.
+
+## Windows
+
+The Windows build keeps the original `sound.Mac` service name so the same Blood player can use either backend.
+WASAPI renders to the default multimedia endpoint in shared mode. The same ring, fades and elapsed-frame
+accounting drive the Windows output, the Mac output and the in-memory tests.
+
+Media Foundation decodes local WAV, MP3, AAC, ALAC and FLAC files. Mono and stereo integer PCM AIFF files
+use a small separate reader. We trim encoder delay before converting to 44.1 kHz. For FLAC and MP3, Windows
+can return approximate timestamps, so backward seeks count decoded frames from the beginning. Large jumps in
+long files may take longer. The resampler uses a bounded sliding window.
+
+The equalizer works on audio sent through Bloodify's speaker. Spotify Soloist keeps its own audio output on
+Windows. Process loopback does not provide the exclusive routing the Mac tap uses, so live taps are unavailable.
+
+On a Windows machine with an output device, these PowerShell commands run an optional smoke test from the
+repository root. It opens the default endpoint twice and sends only silent samples.
+
+```powershell
+$check = Join-Path $env:TEMP "bloodify-speaker-$PID.exe"
+clang -std=c17 -O2 sound/win/check/output.c sound/win/speaker.c -lole32 -lavrt -o $check
+if ($LASTEXITCODE -eq 0) { & $check }
+```
 
 ## Checks
 

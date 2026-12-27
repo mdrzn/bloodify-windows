@@ -29,6 +29,8 @@ pub enum Trouble {
     Expired
     /// What came is not a program signed by Spotify.
     NotSpotifys
+    MissingProgram
+    StartupTimeout
     NoNetwork { why: str }
     Disk { why: str }
     Keychain
@@ -41,11 +43,13 @@ pub fn Trouble.message(t: Trouble) -> str {
     match t {
         .KeyRefused => "Spotify does not accept your Soloist key. Make a new one on Spotify's page and paste it here.",
         .Denied => "Spotify does not let this account use its own player, Soloist, either. Only Spotify can change that.",
-        .Expired => "This version of Soloist has run out, and Spotify has not put out a newer one yet. Is this Mac's date right?",
-        .NotSpotifys => "What was downloaded does not bear Spotify's signature, so it is not used. Try again later.",
+        .Expired => if std.os.windows() { "This build expired. Replace soloist.exe with the latest Windows build from Spotify, then try again." } else { "This version of Soloist has run out, and Spotify has not put out a newer one yet. Is this Mac's date right?" },
+        .MissingProgram => "Extract Spotify’s Windows build to %LOCALAPPDATA%\\Bloodify\\soloist\\program. Check that the folder contains soloist.exe.",
+        .StartupTimeout => "Could not connect to Soloist on this PC. Check the Windows build and try again.",
+        .NotSpotifys => if std.os.windows() { "Windows could not verify and start Spotify’s soloist.exe. Install the official Windows x64 build and try again." } else { "What was downloaded does not bear Spotify's signature, so it is not used. Try again later." },
         .NoNetwork { why } => "Soloist could not be downloaded from Spotify: $why.",
         .Disk { why } => "Soloist could not be put on the disk: $why.",
-        .Keychain => "Your Soloist key could not be read from the Keychain.",
+        .Keychain => "Your Soloist key could not be read from secure storage.",
         .Crashes { why } => "Soloist ended by itself several times ($why).",
     }
 }
@@ -90,6 +94,9 @@ pub struct Soloist {
     priv account: str = ""
     priv device: str = ""
     priv line: u64 = 0
+    /// WinHTTP gives us a handle before connection. Wait for the first auth_state
+    /// event before asking the user to pair or sending queued commands.
+    priv auth_by: u64 = 0
     /// Until when a stored pairing may still be on its way back.
     priv patience: u64 = 0
     priv began: u64 = 0
@@ -142,11 +149,14 @@ pub fn Soloist.take_key(mut s: Soloist, text: str) -> bool needs { World } fails
     true
 }
 
-/// Ends it and removes everything: key, pairing, program and what it kept of songs.
+/// Forgets the key, pairing and cache. Keep the separately installed Windows program.
 pub fn Soloist.forget(mut s: Soloist) needs { World } {
     s.stop()
     provide { librespot.Vault.Mac(s.config.entry.clone(), s.config.testing) } { librespot.Vault.erase() ?? () }
-    std.sys.Fs.remove_tree(s.config.folder) ?? ()
+    if std.os.windows() {
+        std.sys.Fs.remove_tree("${s.config.folder}/data") ?? ()
+        std.sys.Fs.remove("${s.config.folder}/debug.log") ?? ()
+    } else { std.sys.Fs.remove_tree(s.config.folder) ?? () }
     std.sys.Fs.remove_tree(s.config.cache) ?? ()
     s.day = 0
     s.account = ""
@@ -195,6 +205,7 @@ priv fn give_up(mut s: Soloist, t: Trouble) needs { World } {
 priv fn put_down(mut s: Soloist) needs { World } {
     if s.line != 0 { librespot.Web.hang_up(s.line) }
     s.line = 0
+    s.auth_by = 0
     if s.child is .Some(c) {
         finish(c)
         std.sys.Fs.remove("${s.config.folder}/data/credentials/api_key") ?? ()
@@ -211,6 +222,24 @@ priv fn put_down(mut s: Soloist) needs { World } {
 /// Whatever is missing for it to play comes first, then the process.
 priv fn run(mut s: Soloist) needs { World } {
     s.again_at = 0
+    if std.os.windows() {
+        let program = executable(s.config)
+        if !(std.sys.Fs.exists(program) ?? false) {
+            give_up(mut s, .MissingProgram)
+            return
+        }
+        // The build can change while we are stopped. Use the same signed launcher
+        // for the version query, key setup and playback.
+        s.day = windows_day(program) ?? 0
+        if s.day == 0 {
+            give_up(mut s, .NotSpotifys)
+            return
+        }
+        if s.day < today() {
+            give_up(mut s, .Expired)
+            return
+        }
+    }
     let key = try { key_of(s.config)? } catch { t => {
         give_up(mut s, t)
         return
@@ -228,6 +257,11 @@ priv fn run(mut s: Soloist) needs { World } {
 }
 
 priv fn look_for_build(mut s: Soloist, quiet: bool) needs { World } {
+    // The Windows build is installed and updated by the user.
+    if std.os.windows() {
+        if !quiet { give_up(mut s, .Expired) }
+        return
+    }
     s.looked = today()
     if s.fetch is .Some(f) { librespot.Web.drop(f.h) }
     s.fetch = .Some(Fetch { h: librespot.Web.start(librespot.Request { url: DOWNLOAD, timeout_ms: 30_000, gentle: quiet }), packed: [], quiet })
@@ -235,14 +269,15 @@ priv fn look_for_build(mut s: Soloist, quiet: bool) needs { World } {
 }
 
 priv fn launch_it(mut s: Soloist, key: str) needs { World } fails { Trouble } {
-    let (data, program) = ("${s.config.folder}/data", "${s.config.folder}/program/soloist")
+    let (data, program) = ("${s.config.folder}/data", executable(s.config))
     try {
         std.sys.Fs.make_dir_all(s.config.folder)?
         std.sys.Fs.make_dir_all(s.config.cache)?
-        if !std.sys.Fs.exists(data)? { std.sys.Fs.create_dir_mode(data, 448)? }
+        if std.os.windows() { std.sys.Fs.make_dir_all(data)? }
+        else if !std.sys.Fs.exists(data)? { std.sys.Fs.create_dir_mode(data, 448)? }
         // One that outlived us, against all care, would hold the folder.
         let old = std.num.parse_i32((std.sys.Fs.read_text("$data/soloist.pid") ?? "").trim()) ?? 0
-        if Mac.runs(old, std.sys.Fs.resolve(program)?) == 1 {
+        if !std.os.windows() && Mac.runs(old, std.sys.Fs.resolve(program)?) == 1 {
             librespot.Journal.note("soloist: ending one that was left over")
             for i in 0u64..20 {
                 Mac.kill(old, if i < 10 { 15 } else { 9 })
@@ -252,18 +287,25 @@ priv fn launch_it(mut s: Soloist, key: str) needs { World } fails { Trouble } {
         }
         std.sys.Fs.remove("$data/ws.port") ?? ()
     } catch { std.sys.IoError { kind, .. } => fail .Disk { why: kind.message() } }
-    give_key(program, data, key)?
+    try { give_key(program, data, key)? } catch { e => {
+        std.sys.Fs.remove("$data/credentials/api_key") ?? ()
+        fail e
+    } }
     let args = [
-        program, "--device-name", s.config.name.clone(), "--data-dir", data, "--cache-dir", s.config.cache.clone(), "--cache-size", "500",
+        program, "--device-name", s.config.name.clone(), "--data-dir", data.clone(), "--cache-dir", s.config.cache.clone(), "--cache-size", "500",
         "--ws", "127.0.0.1:0", "--initial-volume", "${std.num.min(s.config.volume, 100)}", "--integrator-name", "bloodify", "--verbose",
     ]
     let words = [a.clone() for a in args]
     if s.config.passthrough { words.push("--volume-passthrough") }
-    let .Some(c) = launch(words) else { fail .Crashes { why: "it can not be started" } }
+    let .Some(c) = launch(words) else {
+        std.sys.Fs.remove("$data/credentials/api_key") ?? ()
+        fail .Crashes { why: "it can not be started" }
+    }
     s.child = .Some(c)
     s.said = ""
     s.began = std.sys.Clock.now()
     s.patience = s.began + 5 * SECOND
+    if std.os.windows() { s.auth_by = s.began + 30 * SECOND }
     s.quiet_since = s.began
     become(mut s, .Starting)
 }
@@ -272,6 +314,14 @@ priv fn launch_it(mut s: Soloist, key: str) needs { World } fails { Trouble } {
 pub fn give_key(program: str, data: str, key: str) needs { Mac, std.sys.Clock } fails { Trouble } {
     let .Some(c) = launch([program.clone(), "setup-api-key", "--data-dir", data.clone()]) else { fail .Crashes { why: "it can not be started" } }
     let (said, asked, code) = ("", false, -1i32)
+    // Spotify documents stdin for scripts. A redirected pipe has no terminal prompt.
+    if std.os.windows() {
+        asked = true
+        if Mac.write(c.fd, std.bytes.of_str("$key\n")) == 0 {
+            Mac.close(c.fd)
+            fail .Crashes { why: "could not send the key to setup-api-key" }
+        }
+    }
     for _ in 0u64..500 {
         code = Mac.ended(c.pid)
         if code >= 0 { break }
@@ -406,6 +456,10 @@ priv fn ended(mut s: Soloist, code: i32) needs { World } {
 
 /// Listens on the WebSocket, and opens it as soon as its port is known.
 priv fn talk(mut s: Soloist) needs { World } {
+    if s.auth_by > 0 && std.sys.Clock.now() > s.auth_by {
+        give_up(mut s, .StartupTimeout)
+        return
+    }
     if s.line == 0 {
         let port = std.num.parse_u64((std.sys.Fs.read_text("${s.config.folder}/data/ws.port") ?? return).trim()) ?? return
         if port == 0 || port > 65_535 { return }
@@ -429,6 +483,12 @@ priv fn talk(mut s: Soloist) needs { World } {
         librespot.Journal.note("soloist: ${e.message()}")
         librespot.Web.hang_up(s.line)
         s.line = 0
+        if std.os.windows() && s.auth_by == 0 {
+            let at = std.sys.Clock.now()
+            s.auth_by = at + 30 * SECOND
+            s.patience = at + 5 * SECOND
+            become(mut s, .Starting)
+        }
     } }
     if s.now != was {
         if s.now.uri != was.uri || s.now.status != was.status || s.now.active != was.active || s.now.context != was.context {
@@ -437,10 +497,11 @@ priv fn talk(mut s: Soloist) needs { World } {
         s.events.push(.Now(s.now.clone()))
     }
     look(mut s)
-    if s.state == .Starting && s.line != 0 && std.sys.Clock.now() > s.patience { become(mut s, .Unpaired) }
+    if s.state == .Starting && s.auth_by == 0 && s.line != 0 && std.sys.Clock.now() > s.patience { become(mut s, .Unpaired) }
 }
 
 priv fn signed(mut s: Soloist, in: bool) needs { World } {
+    s.auth_by = 0
     if in {
         become(mut s, .Ready { account: s.account.clone() })
         for w in std.mem.replace(mut s.wishes, []) { librespot.Web.say(s.line, w) }
@@ -457,7 +518,7 @@ priv fn rest_or_renew(mut s: Soloist, now: u64) needs { World } {
         return
     }
     if now < s.quiet_since + s.config.rest_after_ms * 1_000_000 { return }
-    if s.day - today() <= 30 && s.looked != today() && s.fetch is .None { look_for_build(mut s, true) }
+    if !std.os.windows() && s.day - today() <= 30 && s.looked != today() && s.fetch is .None { look_for_build(mut s, true) }
     if s.fetch is .Some(_) { return }
     put_down(mut s)
     become(mut s, .Resting)

@@ -1,4 +1,4 @@
-/// The sound of another process and its children, for playing through Spotify's Soloist: taken before
+/// macOS only. The sound of another process and its children, for playing through Spotify's Soloist: taken before
 /// it is heard, and its own output muted. Then it goes where a song of ours goes: equalizer, speaker,
 /// pictures. It is only passed on; nothing keeps it.
 ///

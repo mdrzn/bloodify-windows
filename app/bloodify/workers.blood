@@ -1,11 +1,11 @@
-/// The threads beside the player and the library: pictures, and the files on this Mac.
+/// The threads beside the player and the library: pictures, and the files on this PC.
 namespace bloodify
 
 /// A picture, cut to size: rows of red, green, blue, alpha.
 pub struct Pic { pub want: Want, pub pixels: Vec<u8>, pub side: u32, pub tokens: Vec<shader.Setting> }
 pub enum Painted { Here(Pic), Missing(Want) }
 
-/// What the two workers do: pictures, and the files on this Mac.
+/// What the two workers do: pictures, and the files on this PC.
 pub enum Chore { Paint(Want), Files(ToFiles), Rest }
 
 /// A worker. It ends when its inbox closes.
@@ -107,7 +107,7 @@ priv fn files(m: ToFiles, news: std.sync.Channel<News>) needs { std.sys.Fs, std.
                     }
                 }
                 let n = rows.len()
-                let _ = news.try_send(.List { list: List { uri: LOCAL, name: "On This Mac", rows, total: n }, songs })
+                let _ = news.try_send(.List { list: List { uri: LOCAL, name: "On This PC", rows, total: n }, songs })
             }
         }
 }

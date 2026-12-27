@@ -8,6 +8,7 @@ const HALF: u8 = 19
 const BOLD: u8 = 20
 /// Digits of one width, for times.
 const DIGITS: u8 = 21
+const WINDOWS_ICONS: u8 = 22
 
 /// The ways the window can be set: titles in Instrument Serif over macOS's type, the same over Geist, or one of the two alone.
 @derive(Copy, Eq)
@@ -18,10 +19,11 @@ pub fn Type.title_scale(t: Type) -> f32 { match t { .System => 0.8, .Geist => 0.
 
 /// Gives the window its type. `dir` holds the fonts that come with the app; they are under the Open Font License.
 pub fn set_type(mut sh: ui.Window, t: Type, dir: str) needs { ui.WindowHost } {
-    let system = ".AppleSystemUIFont"
+    let system = if std.os.target_os() == 2 { "Segoe UI" } else { ".AppleSystemUIFont" }
     for (face, weight, file) in [(REGULAR, 0u8, "regular"), (MEDIUM, 1, "medium"), (HALF, 2, "half"), (BOLD, 3, "bold"), (DIGITS, 0, "regular")] {
         if !(t is .Geist | .SerifGeist) || !sh.font(face, "$dir/geist-$file.ttf", weight) { let _ = sh.font(face, system, weight) }
     }
+    if std.os.target_os() == 2 { let _ = sh.font(WINDOWS_ICONS, "Segoe MDL2 Assets", 0) }
     let _ = sh.font_features(DIGITS, "tnum")
     let own = match t { .System => "", .Geist => "$dir/geist-title.ttf", _ => "$dir/serif-title.ttf" }
     if own.is_empty() || !sh.font(TITLES, own, 3) { let _ = sh.font(TITLES, system, 3) }
@@ -48,6 +50,7 @@ pub linear struct Look {
     /// What of the song's place macOS draws above this: 1 the line, 2 the clock.
     pub apart: i32 = 0
     /// The visual's picture; none while nothing is drawn.
+    pub scope_frame: Frame = Frame {}
     pub visual: ui.ImageId
     pub level: f32
     pub title: f32
@@ -147,6 +150,16 @@ fn symbol(mut v: ui.View<Msg>, way: Way, key: str, name: str, box_: f32, size_: 
             for k in ["b", "c"] { v.rect(k, ui.Box { w: px(w), h: px(1.6), style: v.style(ui.Style { corners: .Capsule, bg: .Some(color) }) }) }
         }
         return
+    }
+    if std.os.target_os() == 2 {
+        let glyph = windows_glyph(name)
+        if !glyph.is_empty() {
+            v.col(key, ui.Box { w: px(box), h: px(box), align: .Center, justify: .Center }) { v =>
+                v.decorative()
+                v.text("glyph", glyph, v.style(ui.Style { color: .Some(color), font: ui.Font.aligned(size, WINDOWS_ICONS, .Center) }))
+            }
+            return
+        }
     }
     v.system_symbol(key, name, box, size, weight, ui.IconTint.Color { color })
 }

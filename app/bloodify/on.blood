@@ -21,7 +21,7 @@ pub fn State.shelve(mut s: State) {
 priv fn State.happen(mut s: State, move m: Msg, mut cmds: ui.Cmds<Msg>) {
     // Behind the page that asks for a sign-in nothing opens, by key or menu.
     if (s.who is .Out | .Waiting) && (m is .Go(_) | .NewList | .Palette | .Stage(_) | .Show(_) | .Equalizer | .FilterOpen | .AddFolder | .Toggle | .Next | .Previous) { return }
-    if !(m is .Tick | .Nothing | .Moved | .Quiet | .Scroll(_) | .SideScroll(_) | .RightScroll(_) | .WordsScroll { .. } | .WordsFollow(_) | .RollEnd(_) | .Hush(_) | .DragTo { .. } | .DragRoll | .TipOver { .. } | .TipOut(_) | .TipNow(_) | .TipCold(_) | .EdgeOver(_)) {
+    if !(m is .Tick | .Nothing | .Moved | .Quiet | .Scrollbar { .. } | .Scroll(_) | .SideScroll(_) | .RightScroll(_) | .WordsScroll { .. } | .WordsFollow(_) | .RollEnd(_) | .Hush(_) | .DragTo { .. } | .DragRoll | .TipOver { .. } | .TipOut(_) | .TipNow(_) | .TipCold(_) | .EdgeOver(_)) {
         s.stirs += 1
         // Whatever is done, the name of the button has been read; one that was still to show doesn't.
         if !s.tip.label.is_empty() {
@@ -48,6 +48,27 @@ priv fn State.happen(mut s: State, move m: Msg, mut cmds: ui.Cmds<Msg>) {
             let p = (try s.ahead.pop()).ok() ?? return
             s.back.push(s.place.clone())
             s.show(p)
+        }
+        .Scrollbar { pane, drag } => {
+            if drag.kind is .Start {
+                let b = s.bar(pane)
+                let y = drag.y - drag.rect.y
+                let grip = y - b.position()
+                s.scrolling = .Some(ScrollHold { pane, top: b.top, grip: if grip >= 0.0 && grip <= b.thumb { grip } else { b.thumb * 0.5 } })
+            }
+            if !(drag.kind is .Cancel) && s.scrolling is .Some(g) && g.pane == pane {
+                let b = s.bar(pane)
+                if b.travel() > 0.0 {
+                    let off = b.limit * std.f32.clamp((drag.y - drag.rect.y - g.grip) / b.travel(), 0.0, 1.0)
+                    match pane {
+                        .Page => s.scroll_to(off)
+                        .Library => s.side_scroll = off
+                        .Queue => s.right_scroll = off
+                    }
+                    s.roll_on(mut cmds)
+                }
+            }
+            if drag.kind is .Cancel | .End { s.scrolling = .None }
         }
         .Scroll(dy) => {
             s.roll_on(mut cmds)
@@ -422,6 +443,12 @@ priv fn State.happen(mut s: State, move m: Msg, mut cmds: ui.Cmds<Msg>) {
             s.asks.push(if s.place is .List(u) { .List(u.clone()) } else { .Library })
         }
         .Quit => cmds.quit()
+        .Mini => if std.os.target_os() == 2 && !(s.who is .Waiting | .Out) {
+            s.mini = !s.mini
+            s.stage = false
+            s.palette = .None
+            s.menu = .None
+        }
         .Resized { w, h, focused, scale } => {
             if focused && !s.focused && s.today_ms - s.side_asked_ms > 180_000 {
                 s.side_asked_ms = s.today_ms

@@ -59,8 +59,8 @@ pub fn Error.message(e: Error) -> str {
             _ => "Spotify answered with an error while $doing (HTTP $status).",
         },
         .Garbled { doing, why } => "Spotify's answer while $doing made no sense: $why.",
-        .Keychain { doing, status } => "The Keychain failed while $doing (status $status).",
-        .System { doing, why } => "This Mac failed while $doing: $why.",
+        .Keychain { doing, status } => "Could not access saved credentials while $doing (status $status).",
+        .System { doing, why } => "Windows failed while $doing: $why.",
     }
 }
 

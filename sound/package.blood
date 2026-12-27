@@ -1,6 +1,6 @@
 /// `sound`: the equalizer (`eq/`), local files (`files/`), the speaker (`speaker/`) and another
-/// process's sound (`tap/`). All but the equalizer touch the Mac, through the C in `mac/`; whoever
-/// calls them provides `sound.Mac`. `tone/` is a package of its own: this one on the command line.
+/// process's sound (`tap/`, macOS only). The original `sound.Mac` service name is shared
+/// across platforms. `tone/` is the command line package.
 Package {
     name: "sound"
     caps: []
@@ -9,9 +9,15 @@ Package {
         symbols: ["sm_*"]
         macos: Link {
             c_sources: ["mac/files.c", "mac/speaker.c", "mac/tap.m"]
-            include_dirs: ["mac"]
+            include_dirs: ["mac", "common"]
             c_flags: ["-std=c17", "-O2", "-Wall", "-Wextra"]
             frameworks: ["AudioToolbox", "CoreAudio", "CoreFoundation", "Foundation"]
+        }
+        windows: Link {
+            c_sources: ["win/files.c", "win/speaker.c", "win/tap.c"]
+            include_dirs: ["win", "mac", "common"]
+            c_flags: ["-std=c17", "-O2", "-Wall", "-Wextra"]
+            libs: ["ole32", "avrt", "mfplat", "mfreadwrite", "mfuuid", "uuid"]
         }
     }
 }

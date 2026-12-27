@@ -1,7 +1,7 @@
-/// The C in this folder, as Blood sees it.
+/// The C audio service shared by macOS and Windows.
 namespace sound
 
-/// The part of this package that is macOS. Provide it once, near `main`.
+/// Native audio. Provide it once, near `main`.
 pub shareable extern service Mac {
     priv fn file_open(path: [u8], mut info: FileInfo, mut out: u64) -> i32 = "sm_file_open"
     priv fn file_close(file: u64) = "sm_file_close"
@@ -30,12 +30,12 @@ pub shareable extern service Mac {
 /// `SM_NO_ENTRY` in `sound_mac.h`
 priv const NO_ENTRY: i32 = 1
 
-/// What macOS can't do, and its own code for why.
+/// Native audio errors.
 @derive(Copy, std.Eq)
 pub enum Error {
     /// There's no such file, or it can't be read.
     Missing
-    /// Not sound, or of a kind macOS doesn't know.
+    /// Not sound, or in an unsupported format.
     NotSound
     /// The file is damaged.
     Damaged { code: i32 }
@@ -46,9 +46,9 @@ pub enum Error {
 pub fn Error.message(e: Error) -> str {
     match e {
         .Missing => "no such file, or it can't be read"
-        .NotSound => "not a sound file macOS can read"
-        .Damaged { code } => "the file is damaged (macOS error $code)"
-        .NoSpeaker { code } => "no speaker to play on (macOS error $code)"
+        .NotSound => "unsupported or invalid audio file"
+        .Damaged { code } => "cannot decode this file (error $code)"
+        .NoSpeaker { code } => "cannot start audio output (error $code)"
     }
 }
 

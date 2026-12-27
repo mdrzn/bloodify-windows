@@ -83,19 +83,6 @@ fn draw_main(mut v: ui.View<Msg>, look: Look, s: State) {
         }
         if s.asking { draw_asked(mut v, s) }
         draw_top(mut v, look, s, off, light)
-        draw_scrollbar(mut v, s.rolling, off, page.height(), h, s.over_h())
-    }
-}
-
-/// Where in a long page this is; it shows while the pointer is over the page, or it rolls.
-fn draw_scrollbar(mut v: ui.View<Msg>, rolling: bool, off: f32, all: f32, h: f32, top: f32) {
-    if all <= h * 1.05 || !(rolling || v.hover_within(v.scope_id())) { return }
-    let room = h - top
-    let size = std.f32.max(h / all * room, 36.0)
-    let y = top + off / (all - h) * (room - size - 8.0) + 4.0
-    v.row("bar", ui.Box { h: .Fill, justify: .End, pad: ui.Insets { left: 0.0, top: y, right: 3.0, bottom: 0.0 } }) { v =>
-        v.decorative()
-        v.rect("b", ui.Box { w: px(5.0), h: px(size), style: v.style(ui.Style { corners: .Capsule, bg: .Some(white(0.22)) }) })
     }
 }
 

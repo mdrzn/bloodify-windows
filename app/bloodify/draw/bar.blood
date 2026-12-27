@@ -46,7 +46,7 @@ fn draw_vein(mut v: ui.View<Msg>, look: Look, s: State, w: f32) {
 fn draw_transport(mut v: ui.View<Msg>, look: Look, s: State, big: f32) {
     let st = v.style(ui.Style { corners: .Circle, bg: .Some(ink(TEXT)), hover_bg: .Some(ink(0xffffff)), pressed_bg: .Some(ink(0xd8cfd0)) })
     v.row("transport", ui.Box { w: .Hug, gap: 10.0, align: .Center }) { v =>
-        if !s.slim() { switch(mut v, s.way(), "mix", "shuffle", if s.queue.shuffle { "Shuffle is on" } else { "Shuffle" }, lamp(s.queue.shuffle), 36.0, 17.0, .Shuffle) }
+        if !s.mini && !s.slim() { switch(mut v, s.way(), "mix", "shuffle", if s.queue.shuffle { "Shuffle is on" } else { "Shuffle" }, lamp(s.queue.shuffle), 36.0, 17.0, .Shuffle) }
         icon(mut v, s.way(), "back", "backward.fill", "Previous", 40.0, 19.0, TEXT, .Previous)
         v.stack("play", ui.Box { w: px(big), h: px(big), style: st }) { v =>
             unseen(mut v, "b", if s.play.on { "Pause" } else { "Play" }, ui.Style { corners: .Circle, bg: .Some(ui.Color.clear()) }, .Toggle)
@@ -58,7 +58,7 @@ fn draw_transport(mut v: ui.View<Msg>, look: Look, s: State, big: f32) {
         }
         tip(mut v, if s.play.on { "Pause" } else { "Play" }, (!s.rolling && v.hover_within(v.scope_id().child("play"))))
         icon(mut v, s.way(), "next", "forward.fill", "Next", 40.0, 19.0, TEXT, .Next)
-        if !s.slim() { switch(mut v, s.way(), "again", if s.queue.repeat is .One { "repeat.1" } else { "repeat" }, "Repeat", lamp(!(s.queue.repeat is .Off)), 36.0, 17.0, .Repeat) }
+        if !s.mini && !s.slim() { switch(mut v, s.way(), "again", if s.queue.repeat is .One { "repeat.1" } else { "repeat" }, "Repeat", lamp(!(s.queue.repeat is .Off)), 36.0, 17.0, .Repeat) }
     }
 }
 

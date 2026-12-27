@@ -115,7 +115,7 @@ pub fn library_on(move config: librespot.Config, first: str, inbox: std.sync.Cha
                         wake()
                     }
                     if a is .SignIn && out {
-                        if d.sign_in(news, browse, wake) { break }
+                        if d.sign_in(news, browse, wake, inbox) { break }
                     }
                     if a is .Kept { clear } {
                         tell_kept(clear, news)
@@ -142,11 +142,11 @@ priv fn turn_away(move e: Errand, deck: std.sync.Channel<ToPlayer>, out: bool) n
 }
 
 /// The first sign-in, in the browser. The session it makes is kept in the Keychain and opened again by the thread.
-priv fn Desk.sign_in(mut d: Desk, news: std.sync.Channel<News>, browse: str -> (), wake: () -> ()) -> bool needs { librespot.World } {
+priv fn Desk.sign_in(mut d: Desk, news: std.sync.Channel<News>, browse: str -> (), wake: () -> (), inbox: std.sync.Channel<ToLibrary>) -> bool needs { librespot.World } {
     let ok = try {
         let b = librespot.BrowserLogin.begin()?
         browse(b.url)
-        let token = librespot.BrowserLogin.wait(move b)?
+        let token = librespot.BrowserLogin.wait_until(move b) { inbox.is_closed() }?
         let s = librespot.Session.first(token, d.config.clone())?
         librespot.Session.close(move s)
         true

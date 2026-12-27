@@ -14,7 +14,7 @@ pub shareable extern service MacAny {
 }
 
 /// Keeps the last steps on the way to a song, which the journal marks with a plus: what they say is ours, no names, no keys.
-pub layer Trail: librespot.Journal needs { MacAny } { fn note(line: str) { if line.starts_with("+") { MacAny.step(line) } } }
+pub layer Trail: librespot.Journal needs { MacAny } { fn note(line: str) { if std.os.target_os() != 2 && line.starts_with("+") { MacAny.step(line) } } }
 
 /// What only the window's thread may.
 pub extern service MacWindow {
@@ -43,7 +43,7 @@ pub extern service MacWindow {
     fn reveal(s: [u8]) = "bl_reveal"
     fn folder() = "bl_folder"
     fn busy(on: i32) = "bl_busy"
-    /// Tells the other Bloodify on this Mac that this one plays now.
+    /// Tells the other Bloodify on this PC that this one plays now.
     fn playing() = "bl_playing"
     /// The line and the clock of the song that plays, above the window's picture: 1 the line, 2 the clock. Asks for the
     /// window's attention once, in `wake` ms; 0 for never.

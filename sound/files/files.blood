@@ -1,4 +1,4 @@
-/// Local sound files as samples: MP3, AAC, ALAC, FLAC, WAV, AIFF and whatever else macOS reads.
+/// Local audio files as samples, including MP3, AAC, ALAC, FLAC, WAV and AIFF.
 /// Always stereo at 44.1 kHz: mono is doubled, surround is mixed down, other rates are resampled.
 namespace sound
 
@@ -42,8 +42,8 @@ pub fn File.read(mut f: File, mut out: [f32]) -> u64 needs { Mac } fails { Error
     got.to_u64()
 }
 
-/// Goes to a frame. What is read then is what reading up to there would have come to, bit for bit
-/// (AAC: but for a rounding of the last bit).
+/// Goes to a frame. AAC decoding can differ slightly after seeking. On Windows,
+/// backward jumps in MP3 and FLAC count frames from the start to preserve timing.
 pub fn File.seek(mut f: File, frame: u64) needs { Mac } fails { Error } {
     let to = std.num.min<u64>(frame, f.info.frames)
     let code = Mac.file_seek(f.handle, to)

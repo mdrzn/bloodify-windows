@@ -1,0 +1,55 @@
+namespace bloodify
+
+@derive(Copy, Eq)
+pub enum ScrollPane { Page, Library, Queue }
+
+/// Keep the same point under the pointer while a sticky header appears.
+@derive(Copy)
+pub struct ScrollHold { pub pane: ScrollPane, pub top: f32, pub grip: f32 }
+
+@derive(Copy)
+struct ScrollBar { top: f32, height: f32, thumb: f32, offset: f32, limit: f32 }
+
+fn ScrollBar.travel(b: ScrollBar) -> f32 { std.f32.max(b.height - b.thumb, 0.0) }
+fn ScrollBar.position(b: ScrollBar) -> f32 {
+    if b.limit <= 0.0 { return 0.0 }
+    std.f32.clamp(b.offset / b.limit, 0.0, 1.0) * b.travel()
+}
+
+fn State.bar(s: State, pane: ScrollPane) -> ScrollBar {
+    let (begin, offset, limit) = match pane {
+        .Page => (s.over_h(), s.off(), s.most())
+        .Library => (s.side_top(), s.side_scroll, s.side_most())
+        .Queue => (TOP_H, s.right_scroll, s.line_most())
+    }
+    let top = if s.scrolling is .Some(g) && g.pane == pane { g.top } else { begin + 4.0 }
+    let h = std.f32.max(1.0, s.main_h() - top - 4.0)
+    let thumb = std.f32.min(h, std.f32.max(h * h / (limit + h), 36.0))
+    ScrollBar { top, height: h, thumb, offset, limit }
+}
+
+/// Draw outside the memoized lists. Reserve 5 pt for the pane resize grip.
+/// Only the narrow track handles input, never the spacer to its left.
+fn draw_scrollbars(mut v: ui.View<Msg>, s: State) {
+    draw_track(mut v, s, .Library, "library-scroll", s.side_w() - 5.0)
+    if !s.right_alone() {
+        draw_track(mut v, s, .Page, "page-scroll", s.w - s.right_w() - if s.right_w() > 0.0 { 5.0 } else { 0.0 })
+    }
+    if s.right_w() > 0.0 && s.right is .Queue { draw_track(mut v, s, .Queue, "queue-scroll", s.w) }
+}
+
+fn draw_track(mut v: ui.View<Msg>, s: State, pane: ScrollPane, key: str, x: f32) {
+    let b = s.bar(pane)
+    if b.limit <= 0.0 || b.travel() <= 0.0 || x < 12.0 { return }
+    let hot = (s.scrolling is .Some(g) && g.pane == pane) || v.hover_within(v.scope_id().child(key).child("rail"))
+    let left = x - 12.0
+    v.row(key, ui.Box { w: px(x), h: px(b.top + b.height), pad: ui.Insets { left, top: b.top, right: 0.0, bottom: 0.0 }, style: v.style(ui.Style { blocks_input: false }) }) { v =>
+        v.col("rail", ui.Box { w: px(12.0), h: px(b.height), align: .Center, pad: ui.Insets { left: 0.0, top: b.position(), right: 0.0, bottom: 0.0 }, style: v.style(ui.Style { bg: .Some(ui.Color.clear()), blocks_input: true }) }) { v =>
+            v.on_drag { e => .Some(.Scrollbar { pane, drag: e }) }
+            v.rect("thumb", ui.Box { w: px(if hot { 8.0 } else { 5.0 }), h: px(b.thumb), style: v.style(ui.Style { corners: .Capsule, blocks_input: false, bg: .Some(white(if hot { 0.56 } else if s.rolling { 0.34 } else { 0.22 })) }) })
+        }
+        v.on_input { move e => if e.kind is .Wheel { dy, .. } {
+            .Send(match pane { .Page => .Scroll(dy), .Library => .SideScroll(dy), .Queue => .RightScroll(dy) })
+        } else { .Pass } }
+    }
+}

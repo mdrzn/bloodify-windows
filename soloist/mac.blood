@@ -1,4 +1,4 @@
-/// The calls in `mac/run.c`.
+/// Platform process calls in `mac/run.c` and `win/run.c`.
 namespace soloist
 
 pub shareable extern service Mac {
@@ -41,9 +41,11 @@ priv fn hear(c: Child, mut out: str) needs { Mac } {
 /// Asks it to end, waits two seconds at most, and then makes it.
 priv fn finish(c: Child) needs { Mac, std.sys.Clock } {
     Mac.kill(c.pid, 15)
+    // Redirected Windows children can see EOF, but have no terminal signals.
+    let grace: u64 = if std.os.windows() { 5 } else { 40 }
     for i in 0u64..60 {
         if Mac.ended(c.pid) >= 0 { break }
-        if i == 40 { Mac.kill(c.pid, 9) }
+        if i == grace { Mac.kill(c.pid, 9) }
         std.sys.Clock.sleep(std.time.millis(50))
     }
     Mac.close(c.fd)

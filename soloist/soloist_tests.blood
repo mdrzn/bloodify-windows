@@ -39,3 +39,45 @@ test "the log knows no names" {
     assert known("play, context uri: , url: ") == .Some("play of no list")
     assert known("E [f:186] parseLoadedContext failed: 404 context://spotify:user:someone:collection") == .Some("a list could not be loaded: 404")
 }
+
+test "the Windows build uses the installed executable and the same expiry rules" {
+    let c = Config { folder: "state/soloist", cache: "cache" }
+    if std.os.windows() {
+        assert executable(c) == "state/soloist/program/soloist.exe"
+        assert Trouble.message(.MissingProgram).contains("soloist.exe")
+    } else { assert executable(c) == "state/soloist/program/soloist" }
+    assert last_day("soloist 2.1.1.16 build 1798221707 (20261225) (gf827bc67b2) (windows/x86_64)\r\n") == .Some(20812 + 90)
+}
+
+@target(os: "windows")
+test "Windows refuses a relative executable even when it has the right name" {
+    provide { Mac } {
+        assert launch(["soloist.exe", "--version"]) is .None
+    }
+}
+
+test "Soloist pairing, position and a queued track arrive over the control socket" {
+    let n = Now {}
+    assert understand(std.bytes.of_str("{\"type\":\"auth_state\",\"logged_in\":true,\"is_active\":true}"), mut n) is .Auth(true)
+    assert n.active
+    assert understand(std.bytes.of_str("{\"type\":\"position_sync\",\"position\":{\"position_ms\":400,\"timestamp_ms\":3000,\"speed\":1.0}}"), mut n) is .Changed
+    assert n.place(3500) == 900
+    let msg = "{\"type\":\"queue_changed\",\"upcoming\":[{\"source\":\"queue\",\"item\":{\"uri\":\"spotify:track:fixture\"}}]}"
+    let got = understand(std.bytes.of_str(msg), mut n)
+    assert got is .Queue(q) && q.len() == 1 && q[0].queued && q[0].uri == "spotify:track:fixture"
+}
+
+@target(os: "windows")
+test "the Windows startup deadline ends an unanswered local connection" {
+    provide { std.sys.Host, Mac, librespot.MacCalls, librespot.Web.Mac, librespot.Journal.Quiet } {
+        provide { std.sys.Clock.Test } {
+            let s = Soloist.new(Config { folder: "", cache: "" })
+            s.state = .Starting
+            s.auth_by = 1
+            std.sys.Clock.Test.advance(std.time.millis(1))
+            talk(mut s)
+            assert s.state == .Failed(.StartupTimeout)
+            assert s.auth_by == 0 && s.line == 0 && s.child is .None
+        }
+    }
+}

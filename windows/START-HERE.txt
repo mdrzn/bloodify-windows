@@ -1,0 +1,28 @@
+Bloodify for Windows  |  x64 preview
+
+Extract the entire ZIP into a folder, including fonts, then run Bloodify.exe.
+Spotify playback requires Premium. Use the Spotify sign-in page in your
+browser or choose Play local files to listen without an account.
+
+Ctrl+K          Search commands and playlists
+Ctrl+L          Search Spotify
+Ctrl+M          Floating mini player
+Esc             Leave the mini player
+Ctrl+Shift+M    Hide to the notification area
+Ctrl+,          Settings
+Space           Play or pause
+Left / Right    Seek five seconds
+Ctrl+arrows     Previous / next or change volume
+E / L / Q       Equalizer, lyrics or queue
+V / N / F11     Visualizer, switch visual, full screen
+
+Right-click the tray icon for controls and a sleep timer.
+Sign out under Settings. Local data lives in %LOCALAPPDATA%\Bloodify.
+
+Some accounts may be unable to play tracks with the built-in player.
+The optional Soloist setup script requires Spotify's official Windows ZIP.
+Read https://github.com/mdrzn/bloodify-windows/tree/main/soloist first.
+
+Independent Windows port by mdrzn of Samarth's Bloodify.
+Unofficial client. Please report Windows issues to this repository.
+https://github.com/mdrzn/bloodify-windows

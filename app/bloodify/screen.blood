@@ -14,7 +14,7 @@ pub enum ToScreen {
 
 /// The finished picture. `n` counts them.
 @derive(Copy)
-pub struct Frame { pub texture: u64 = 0, pub n: u64 = 0, pub gpu_ms: f64 = 0.0, pub w: u64 = 0, pub h: u64 = 0 }
+pub struct Frame { pub bins: [f32; 128] = [0.0; 128], pub wave: [f32; 256] = [0.0; 256], pub pulse: f32 = 0.0, pub texture: u64 = 0, pub n: u64 = 0, pub gpu_ms: f64 = 0.0, pub w: u64 = 0, pub h: u64 = 0 }
 
 pub struct Own { pub id: str, pub source: str, pub at: i64 }
 
@@ -78,10 +78,10 @@ pub fn dressed(v: visuals.Visual, set: Vec<shader.Setting>, tokens: Vec<shader.S
     out
 }
 
-priv struct Hand { ear: Vec<visuals.Ear>, turn: u64, heard: u64, part: Vec<f32> }
+struct Hand { ear: Vec<visuals.Ear>, turn: u64, heard: u64, part: Vec<f32> }
 
 /// Hears on from where it was, up to what sounds now.
-priv fn Hand.listen(mut h: Hand, was: Now, t: u64, ring: std.sync.Mutex<Ring>) {
+fn Hand.listen(mut h: Hand, was: Now, t: u64, ring: std.sync.Mutex<Ring>) {
     let now = Now { heard: was.heard + was.since(t) * 441 / 10_000_000, ..was }
     if now.turn != h.turn {
         // Another song, or another place in it.

@@ -1,0 +1,46 @@
+namespace bloodify
+
+/// The Segoe MDL2 glyphs are part of Windows. The Blood UI symbol fallback
+/// only covers a subset of the SF names used by the original app.
+fn windows_glyph(name: str) -> str {
+    match name {
+        "forward.fill" => ""
+        "backward.fill" => ""
+        "shuffle" => ""
+        "repeat" => ""
+        "repeat.1" => ""
+        "play.square" => ""
+        "play.fill" => ""
+        "pause.fill" => ""
+        "quote.bubble" => ""
+        "sparkles.tv" => ""
+        "speaker.slash.fill" => ""
+        "speaker.wave.1.fill" => ""
+        "speaker.wave.2.fill" => ""
+        "slider.vertical.3" => ""
+        "slider.horizontal.3" => ""
+        "gearshape.fill" => ""
+        "arrow.up.left.and.arrow.down.right" => ""
+        "text.badge.plus" => ""
+        "folder.badge.plus" => ""
+        "folder.fill" => ""
+        "music.note" => ""
+        "music.note.house.fill" => ""
+        "music.note.list" => ""
+        "square.grid.3x3" => ""
+        "clock.arrow.circlepath" => ""
+        "sidebar.left" => ""
+        "line.3.horizontal" => ""
+        "list.bullet" => ""
+        "plus.circle" => ""
+        "wifi.slash" => ""
+        "exclamationmark.triangle.fill" => ""
+        "exclamationmark.circle" => ""
+        "arrow.uturn.backward" => ""
+        "xmark.circle.fill" => ""
+        "checkmark.circle.fill" => ""
+        "plus.magnifyingglass" => ""
+        "minus.magnifyingglass" => ""
+        _ => ""
+    }
+}

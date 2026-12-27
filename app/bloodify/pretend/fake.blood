@@ -13,6 +13,11 @@ pub layer VaultFile(move path: str): librespot.Vault needs { std.sys.Fs } {
 pub fn scene(name: str) -> Vec<(u64, Msg)> {
     match name {
         // 5,000 rows go by at 75 a second, for eight seconds.
+        "bench" => [(100, .Go(.List(LIKED)))]
+        "bench-eq" => [(100, .Go(.List(LIKED))), (500, .Equalizer)]
+        "mini" => [(300, .Mini)]
+        "mini-song" => [(200, .Go(.List(LIKED))), (400, .PlaySong(0)), (600, .Mini)]
+        "mini-return" => [(200, .Mini), (1000, .Mini)]
         "liked" => [(1000, .Go(.List(LIKED)))]
         "scroll" => {
             let out: Vec<(u64, Msg)> = [(1000, .Go(.List(LIKED)))]
@@ -70,6 +75,7 @@ pub fn main() -> u8 {
         let port = std.num.parse_u64(std.sys.Env.var("FAKE_PORT") ?? "") ?? 0
         let key = std.sys.Env.var("FAKE_KEY") ?? ""
         let mode = bloodify.Mode { quiet: true, home: a[0].clone(), pretend: port == 0, script: bloodify.scene(a[1]), until_ms: std.num.parse_u64(a[2]) ?? 3000, shot: if a.len() > 3 { a[3].clone() } else { "" } }
+        mode.window = std.sys.Env.var("BLOODIFY_BENCH_WINDOW") == .Some("1")
         mode.hidden = std.sys.Env.var("HIDDEN") is .Some(_)
         if std.sys.Env.var("BIG") is .Some(_) {
             // As large as 2560 x 1440 pixels, on a headless window with two of them to a point.

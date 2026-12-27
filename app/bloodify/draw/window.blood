@@ -7,6 +7,8 @@ pub fn draw(mut v: ui.View<Msg>, look: Look, s: State) {
     v.stack("window", ui.Box { h: .Fill, style: v.style(ui.Style { bg: .Some(ink(BACK)) }) }) { v =>
         if s.who is .Out | .Waiting {
             draw_welcome(mut v, look, s)
+        } else if s.mini {
+            draw_mini(mut v, look, s)
         } else if s.stage {
             draw_stage(mut v, look, s)
         } else {
@@ -35,7 +37,8 @@ pub fn draw(mut v: ui.View<Msg>, look: Look, s: State) {
             }
             v.col("low", ui.Box { h: .Fill, justify: .End }) { v => draw_bar(mut v, look, s) }
         }
-        if !(s.who is .Out | .Waiting) && !s.stage {
+        if !s.mini && !(s.who is .Out | .Waiting) && !s.stage {
+            draw_scrollbars(mut v, s)
             draw_edge(mut v, s, 1, s.side_w())
             if s.right_w() > 0.0 && !s.right_alone() { draw_edge(mut v, s, 2, s.w - s.right_w()) }
         }
@@ -50,7 +53,12 @@ pub fn draw(mut v: ui.View<Msg>, look: Look, s: State) {
         draw_toasts(mut v, s)
         if s.drag is .Some(d) && d.live { draw_dragged(mut v, s, d) }
         draw_tip(mut v, s)
-        keys(mut v, s)
+        if s.mini {
+            v.key(.Escape, ui.Mods {}, .Mini)
+            v.key(.Space, ui.Mods {}, .Toggle)
+            v.key(.Right, ui.Mods { cmd: true }, .Next)
+            v.key(.Left, ui.Mods { cmd: true }, .Previous)
+        } else { keys(mut v, s) }
     }
 }
 
@@ -98,7 +106,7 @@ fn draw_welcome(mut v: ui.View<Msg>, look: Look, s: State) {
         gap(mut v, "g2", 30.0)
         if waiting { spinner(mut v, "s", 44.0, ink(BLOOD)) } else { pill(mut v, "in", "Sign in with Spotify", "", true, .SignIn) }
         gap(mut v, "g3", 14.0)
-        if !waiting { words_button(mut v, "guest", "Only play the songs on this Mac", type_of(14.5, REGULAR, DIM), .Guest) }
+        if !waiting { words_button(mut v, "guest", "Play local files", type_of(14.5, REGULAR, DIM), .Guest) }
     }
 }
 

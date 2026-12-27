@@ -4,7 +4,7 @@ namespace bloodify
 fn draw_stage(mut v: ui.View<Msg>, look: Look, s: State) {
     let shown = v.spring("awake", if s.awake || s.stage_settings || !s.play.on { 1.0 } else { 0.0 }, ui.motion.SETTLE)
     v.stack("stage", ui.Box { h: .Fill, style: v.style(ui.Style { bg: .Some(ink(0x000000)) }) }) { v =>
-        if !look.visual.is_none() { v.image("visual", ui.Size { w: s.w, h: s.h }, look.visual) }
+        if std.os.target_os() == 2 { draw_scope(mut v, s, look.scope_frame) } else if !look.visual.is_none() { v.image("visual", ui.Size { w: s.w, h: s.h }, look.visual) }
         unseen(mut v, "wake", "Visualizer", ui.Style { bg: .Some(ui.Color.clear()) }, .Moved)
         if s.stage_words {
             v.rect("shade", ui.Box { h: .Fill, style: v.style(ui.Style { bg: .Some(ink(0x000000, 0.72)) }) })
@@ -12,7 +12,7 @@ fn draw_stage(mut v: ui.View<Msg>, look: Look, s: State) {
             v.col("words", ui.Box { w: px(wide), h: px(s.h - 236.0 * shown), pad: ui.Insets { left: s.w * 0.05, top: 0.0, right: 0.0, bottom: 0.0 } }) { v => draw_words(mut v, look, s, wide - s.w * 0.05, s.h - 236.0 * shown, std.f32.clamp(s.w * 0.034, 28.0, 60.0)) }
         }
         if s.solo.now && s.solo.settled is .No && s.looks.trouble.is_empty() {
-            v.col("deaf", ui.Box { h: .Fill, align: .Center, justify: .Center }) { v => v.text("t", "Bloodify can't hear Spotify's player, so there is no picture. Settings has a way.", v.style(ui.Style { color: .Some(ink(DIM)), font: ui.Font.aligned(15.5, MEDIUM, .Center) })) }
+            v.col("deaf", ui.Box { h: .Fill, align: .Center, justify: .Center }) { v => v.text("t", "Visualizers need the built-in player on Windows.", v.style(ui.Style { color: .Some(ink(DIM)), font: ui.Font.aligned(15.5, MEDIUM, .Center) })) }
         }
         if !s.looks.trouble.is_empty() {
             v.col("bad", ui.Box { h: .Fill, align: .Center, justify: .Center }) { v =>
@@ -53,7 +53,7 @@ fn draw_stage_over(mut v: ui.View<Msg>, look: Look, s: State, shown: f32) {
                         if s.looks.at < s.looks.all.len() { v.text_box("ln", s.looks.all[s.looks.at].name, px(104.0), px(22.0), v.style(ui.Style { color: .Some(ink(TEXT)), font: ui.Font.aligned(14.5, HALF, .Center) })) }
                         icon(mut v, s.way(), "ln2", "chevron.right", "The next visual", 30.0, 13.0, TEXT, .NextLook(true))
                         switch(mut v, s.way(), "words", "quote.bubble", "Lyrics", lamp(s.stage_words), 38.0, 17.0, .StageWords)
-                        switch(mut v, s.way(), "set", "slider.horizontal.3", "Sliders", lamp(s.stage_settings), 38.0, 17.0, .StageSettings)
+                        if std.os.target_os() != 2 { switch(mut v, s.way(), "set", "slider.horizontal.3", "Sliders", lamp(s.stage_settings), 38.0, 17.0, .StageSettings) }
                         icon(mut v, s.way(), "full", "arrow.up.left.and.arrow.down.right", "Full screen", 38.0, 15.0, TEXT, .Fullscreen)
                         icon(mut v, s.way(), "out", "xmark", "Back to the library", 38.0, 16.0, TEXT, .Stage(false))
                     }

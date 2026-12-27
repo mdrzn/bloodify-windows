@@ -1,6 +1,6 @@
 namespace bloodify
 
-const T: str = "/tmp/bloodify-tests"
+const T: str = ".blood/bloodify-player-tests"
 
 /// A player without a device, on two short files: each sample of `ramp` songs tells where it stood.
 priv linear struct Bench { deck: Deck, ring: std.sync.Mutex<Ring>, errands: std.sync.Channel<ToLibrary>, told: std.sync.Channel<Told>, heard: Vec<f32>, now: Now }

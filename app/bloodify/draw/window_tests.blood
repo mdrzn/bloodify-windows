@@ -359,10 +359,10 @@ test "in the panel only keys that work there are named; the app names them all" 
     // The commands themselves are all there.
     assert commands(panel).len() == commands(app).len() && [h.label.clone() for h in commands(panel)] == [h.label.clone() for h in commands(app)]
     for label in ["New playlist", "Back", "Forward", "Settings"] { assert panel.key_here(key_of(label)).is_empty() && !app.key_here(key_of(label)).is_empty() }
-    assert panel.key_here(key_of("Commands")) == "K" && app.key_here(key_of("Commands")) == "⌘K"
+    assert panel.key_here(key_of("Commands")) == "K" && app.key_here(key_of("Commands")) == (if std.os.target_os() == 2 { "Ctrl+K" } else { "⌘K" })
     for label in ["Play", "Next", "Previous", "Shuffle", "Repeat", "Mute", "Add to playlist", "Lyrics", "Queue", "Equalizer", "Now playing", "Visualizer", "Find in this list", "Full screen", "Sliders", "The next visual", "Delete"] { assert !key_of(label).is_empty() && panel.key_here(key_of(label)) == key_of(label) }
     // As Settings writes them.
-    assert panel.key_here("⌘ K") == "K" && panel.key_here("⌘ +  ⌘ −  ⌘ 0") == "" && panel.key_here("⌘ ↑  ⌘ ↓") == "⌘ ↑  ⌘ ↓" && app.key_here("⌘ K") == "⌘ K"
+    assert panel.key_here("⌘ K") == "K" && panel.key_here("⌘ +  ⌘ −  ⌘ 0") == "" && panel.key_here("⌘ ↑  ⌘ ↓") == "⌘ ↑  ⌘ ↓" && app.key_here("⌘ K") == (if std.os.target_os() == 2 { "Ctrl+K" } else { "⌘ K" })
 }
 
 test "a line of the words breaks where it may, whole, and no row is wider than the panel" {
@@ -497,4 +497,48 @@ test "a cover opens in the folded sidebar and in the grid of small ones, and its
         r.turn(look, .Up { x, y })
         assert r.s.place.key() == uri
     }
+}
+
+test "the playlist scrollbar captures the pointer without dragging a song" {
+    let look = a_look()
+    defer look.close()
+    let r = rig(look)
+    let x = r.s.w - r.s.right_w() - 7.0
+    let y = r.s.main_h() * 0.55
+    // Put the thumb over a real row in the middle of a long playlist.
+    r.turn(look, .Wheel { x: 600.0, y, dy: r.s.most() * 0.5 })
+    let start = r.s.off()
+    let top = r.s.over_h()
+    let mid = (r.s.main_h() + top) * 0.5
+    r.turn(look, .Move { x, y: mid })
+    r.turn(look, .Down { x, y: mid })
+    assert r.s.drag is .None
+    r.turn(look, .Move { x: x - 80.0, y: mid + 28.0 })
+    assert r.s.off() > start && r.s.drag is .None
+    r.turn(look, .Move { x: x - 80.0, y: r.s.h + 30.0 })
+    assert (r.s.off() - r.s.most()).abs() < 0.5
+    r.turn(look, .Move { x: x - 80.0, y: 1.0 })
+    r.turn(look, .Up { x: x - 80.0, y: 1.0 })
+    assert r.s.off() == 0.0 && r.s.drag is .None && r.s.sel.is_empty() && r.s.orders.is_empty()
+    assert !r.s.asks.any({ a => a is .Change { .. } })
+}
+
+test "the library scrollbar cannot reorder playlists or resize the panel" {
+    let look = a_look()
+    defer look.close()
+    let r = rig(look)
+    let w = r.s.side_w()
+    let x = w - 11.0
+    let y = r.s.side_top() + 16.0
+    let was = [x.uri.clone() for x in r.s.lib.side]
+    r.turn(look, .Down { x, y })
+    r.turn(look, .Move { x: x + 120.0, y: r.s.h - BAR_H })
+    r.turn(look, .Up { x: x + 120.0, y: r.s.h - BAR_H })
+    assert r.s.side_scroll == r.s.side_most() && r.s.side_scroll > 0.0
+    assert r.s.side_w() == w && r.s.grabbed == 0 && r.s.scrolling is .None
+    assert r.s.off() == 0.0 && r.s.drag is .None && r.s.sel.is_empty()
+    assert [x.uri.clone() for x in r.s.lib.side] == was
+    assert !r.s.asks.any({ a => a is .Change { .. } })
+    r.turn(look, .Wheel { x, y, dy: -45.0 })
+    assert r.s.side_scroll < r.s.side_most()
 }

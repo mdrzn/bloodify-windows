@@ -37,6 +37,30 @@ priv fn last_day(version: str) -> Option<i64> {
     if built <= 0 { .None } else { .Some(built / 86_400 + LIFE_DAYS) }
 }
 
+priv fn executable(c: Config) -> str {
+    if std.os.windows() { "${c.folder}/program/soloist.exe" } else { "${c.folder}/program/soloist" }
+}
+
+/// Windows runs only the user-installed binary, after Authenticode verification.
+/// Ignore output from stalled helpers and keep the result bounded.
+priv fn windows_day(program: str) -> Option<i64> needs { Mac, std.sys.Clock } {
+    let c = launch([program.clone(), "--version"]) ?? return .None
+    defer Mac.close(c.fd)
+    let said = ""
+    for _ in 0u64..500 {
+        let code = Mac.ended(c.pid)
+        hear(c, mut said)
+        if said.len() > 8192 { return .None }
+        if code == 0 {
+            if !said.trim().starts_with("soloist ") || !said.contains("(windows/x86_64)") { return .None }
+            return last_day(said)
+        }
+        if code > 0 { return .None }
+        std.sys.Clock.sleep(std.time.millis(10))
+    }
+    .None
+}
+
 /// The last day of the build in `folder`, `.None` when there is none that may be used.
 priv fn check(folder: str, signed: bool) -> Option<i64> needs { std.sys.Process, std.sys.Fs, librespot.Journal } {
     let program = "$folder/soloist"

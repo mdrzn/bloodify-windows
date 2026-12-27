@@ -72,7 +72,19 @@ pub fn BrowserLogin.wait(move b: BrowserLogin, minutes: u64 = 10) -> str
 priv struct Passes { priv access: str, priv refresh: str, priv lasts: u64 }
 
 priv fn finish_login(move b: BrowserLogin, minutes: u64) -> Passes needs { std.sys.Net, std.sys.Poll, std.sys.Clock, Web, Journal } fails { Error } {
-    let code: Result<str, Error> = try await_code(mut b, std.sys.Clock.now() + minutes * 60 * SECOND)
+    finish_checked(move b, minutes, { false })?
+}
+
+/// The window may close while consent is pending. Release the listener on
+/// both paths before returning to the session thread.
+pub fn BrowserLogin.wait_until(move b: BrowserLogin, cancel: () -> bool) -> str
+    needs { std.sys.Net, std.sys.Poll, std.sys.Clock, Web, Journal } fails { Error } {
+    let t = finish_checked(move b, 10, cancel)?
+    t.access.clone()
+}
+
+priv fn finish_checked(move b: BrowserLogin, minutes: u64, cancel: () -> bool) -> Passes needs { std.sys.Net, std.sys.Poll, std.sys.Clock, Web, Journal } fails { Error } {
+    let code: Result<str, Error> = try await_code(mut b, std.sys.Clock.now() + minutes * 60 * SECOND, cancel)
     let form = "client_id=${b.client}&grant_type=authorization_code&redirect_uri=http%3A%2F%2F127.0.0.1%3A${b.port}%2Flogin&code_verifier=${b.verifier.expose()}&code="
     b.cancel()
     std.enc.push_percent(mut form, code?, .Component)
@@ -104,14 +116,15 @@ priv fn read_return(line: str, state: str) -> Return {
     if code.is_empty() { .Other } else { .Code(code) }
 }
 
-priv fn await_code(mut b: BrowserLogin, until: u64) -> str needs { std.sys.Net, std.sys.Poll, std.sys.Clock, Journal } fails { Error } {
+priv fn await_code(mut b: BrowserLogin, until: u64, cancel: () -> bool) -> str needs { std.sys.Net, std.sys.Poll, std.sys.Clock, Journal } fails { Error } {
     let doing = "waiting for the browser"
     let events: Vec<std.sys.PollEvent> = []
     while true {
         let now = std.sys.Clock.now()
+        if cancel() { fail .Refused { why: "sign-in cancelled" } }
         if now >= until { fail .Refused { why: "nobody finished it in the browser in time" } }
         let line = try {
-            if std.sys.Poll.wait(mut b.poll, mut events, .Some(until - now))? == 0 { continue }
+            if std.sys.Poll.wait(mut b.poll, mut events, .Some(std.num.min(until - now, 300_000_000u64)))? == 0 { continue }
             let c = std.sys.Net.accept(b.listener)?
             let line = answer_browser(c, b.state)
             std.sys.Net.close_quiet(move c)

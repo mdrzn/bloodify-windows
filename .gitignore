@@ -15,3 +15,12 @@
 vault
 state.json
 library.json
+
+# Windows builds and private runtime data
+*.exe
+*.obj
+*.pdb
+*.ilk
+/preview/
+/.qa/
+/[Cc]redentials/

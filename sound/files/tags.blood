@@ -42,7 +42,7 @@ pub struct Tags {
     pub track: u64 = 0
     pub disc: u64 = 0
     /// From the file's headers. An MP3 without a Xing header and a bare `.aac` don't say: theirs is
-    /// reckoned from their first frames. `File.length` is always exact.
+    /// reckoned from their first frames.
     pub seconds: f64 = 0.0
     pub has_cover: bool = false
     /// Only from `read_tags`, not from a folder.

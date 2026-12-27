@@ -49,6 +49,7 @@ pub enum Msg {
     Back
     Ahead
     Scroll(f32)
+    Scrollbar { pane: ScrollPane, drag: ui.DragEvent }
     SideScroll(f32)
     RightScroll(f32)
     RollEnd(u64)
@@ -167,6 +168,7 @@ pub enum Msg {
     DropFolder(u64)
     Retry
     Quit
+    Mini
     Resized { w: f32, h: f32, focused: bool, scale: f32 }
     Fullscreen
     Drag(bool)
@@ -281,7 +283,7 @@ pub enum Who {
     /// Not known yet: the app has just started.
     Asking
     Out
-    /// Without Spotify: the files on this Mac only.
+    /// Without Spotify: the files on this PC only.
     Guest
     /// The browser is open.
     Waiting
@@ -363,6 +365,8 @@ pub struct Slider { pub name: str, pub label: str, pub min: f32, pub max: f32, p
 pub const FROM_COVER: str = "~cover"
 
 pub struct State {
+    pub mini: bool = false
+    pub scrolling: Option<ScrollHold> = .None
     pub lib: Library = Library {}
     pub queue: Queue = Queue {}
     pub who: Who = .Asking

@@ -1,5 +1,5 @@
 /// Spotify Soloist, Spotify's own player without a window, as the way out when Spotify refuses an account our own player's
-/// song keys. It is fetched from Spotify, never handed on by us.
+/// song keys. Users install the official build on Windows. The Mac version fetches it from Spotify.
 Package {
     name: "soloist"
     entry: "soloist.fake.main"
@@ -7,6 +7,11 @@ Package {
     deps: [Dep { name: "librespot", allow_ffi: true }]
     ffi: Ffi {
         symbols: ["so_*"]
+        windows: Link {
+            c_sources: ["win/run.c"]
+            c_flags: ["-std=c17", "-O2", "-Wall", "-Wextra"]
+            libs: ["wintrust", "crypt32"]
+        }
         macos: Link { c_sources: ["mac/run.c"], c_flags: ["-std=c17", "-O2", "-Wall", "-Wextra"], frameworks: [] }
     }
 }
