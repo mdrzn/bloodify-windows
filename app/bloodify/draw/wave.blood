@@ -20,9 +20,31 @@ fn State.wave_width(s: State) -> f32 {
     std.f32.max(64.0, s.w - s.wave_info() - s.wave_tools() - controls - 36.0)
 }
 
+fn wave_height(level: f32, contrast: bool) -> f32 {
+    if level <= 0.0 { return 1.0 }
+    let gain = std.f32.min(1.0, level * 1.65)
+    1.0 + 17.0 * if contrast { gain } else { std.f32.sqrt(gain) }
+}
+
+fn wave_time(ms: u64, played: u64, remaining: bool) -> str {
+    if !remaining || ms == 0 { return clock(ms) }
+    let left = ms - std.num.min(ms, played)
+    if left == 0 { return clock(0) }
+    "-${clock(((left + 999) / 1000) * 1000)}"
+}
+
+fn draw_wave_time(mut v: ui.View<Msg>, s: State, ms: u64) {
+    if ms == 0 {
+        line(mut v, "total", clock(0), .Hug, type_of(12.5, DIGITS, DIM))
+        return
+    }
+    words_button(mut v, "total", wave_time(ms, s.play.at_ms, s.mods.wave_remaining), type_of(12.5, DIGITS, DIM), .Custom(.WaveRemaining))
+    v.describe(0, if s.mods.wave_remaining { "Show track duration" } else { "Show time remaining" })
+}
+
 fn draw_wave(mut v: ui.View<Msg>, s: State, w: f32) {
     let ms = if s.song_now() is .Some(song) { song.ms } else { 0 }
-    let at = s.done()
+    let at = if ms == 0 { 0.0f32 } else { std.f32.clamp(s.play.at_ms.to_f32() / ms.to_f32(), 0.0, 1.0) }
     let hot = s.play.hover is .Some(_) || s.play.held is .Some(_)
     let preview = if s.play.held is .Some(x) { x } else { s.play.hover ?? at }
     let color = ink(s.skin().bright)
@@ -38,30 +60,58 @@ fn draw_wave(mut v: ui.View<Msg>, s: State, w: f32) {
             } }
             v.on_key(.Left, ui.Mods {}, .SeekBy(-5))
             v.on_key(.Right, ui.Mods {}, .SeekBy(5))
-            v.canvas("levels", ui.Size { w, h: 44.0 }) { mut c, _ =>
-                let step = w / bars.to_f32()
-                let light = ink(0xd7d3de)
-                let dim = white(0.46)
-                let needle = at * w
-                for i in 0..bars {
-                    let x = (i.to_f32() + 0.5) * step
-                    let level = s.play.wave.level(i, bars)
-                    let between = hot && x >= std.f32.min(needle, preview * w) && x <= std.f32.max(needle, preview * w)
-                    let fg = if between { light } else if x < needle { color } else { dim }
-                    // A plain line means unmeasured audio, including Soloist playback.
-                    if level < 0.0 {
-                        c.line(ui.canvas.Pt.new(x - step * 0.5, 22.0), ui.canvas.Pt.new(x + step * 0.5, 22.0), ui.canvas.StrokeStyle { width: 2.0, ink: fg })
-                    } else {
-                        let half = 1.0 + 17.0 * std.f32.min(1.0, std.f32.sqrt(level * 1.65))
-                        c.line(ui.canvas.Pt.new(x, 22.0 - half), ui.canvas.Pt.new(x, 22.0 + half), ui.canvas.StrokeStyle { width: if s.mods.solid_wave { step + 0.65 } else { step * 0.64 }, caps: ui.CAP_ROUND, ink: fg })
+            let needle = at * w
+            // Each canvas has a fixed budget. Keep the playhead and loop
+            // markers on a separate layer even on an ultrawide display.
+            let per = if s.mods.solid_wave { ui.canvas.CTX_TRIS / 2 } else { ui.canvas.CTX_STROKES }
+            let step = w / bars.to_f32()
+            v.row("levels", ui.Box { w: px(w), h: px(44.0) }) { v =>
+                for tile in 0..(bars + per - 1) / per {
+                    let first = tile * per
+                    let end = std.num.min(bars, first + per)
+                    let width = (end - first).to_f32() * step
+                    v.canvas("tile${tile}", ui.Size { w: width, h: 44.0 }) { mut c, _ =>
+                        let light = ink(0xd7d3de)
+                        let dim = white(0.46)
+                        let prior = if first == 0 { 1.0f32 } else { wave_height(s.play.wave.level(first - 1, bars), s.mods.wave_contrast) }
+                        for i in first..end {
+                            let x = (i.to_f32() + 0.5) * step
+                            let level = s.play.wave.level(i, bars)
+                            let between = hot && x >= std.f32.min(needle, preview * w) && x <= std.f32.max(needle, preview * w)
+                            let fg = if between { light } else if x < needle { color } else { dim }
+                            let half = wave_height(level, s.mods.wave_contrast)
+                            let x0 = (i - first).to_f32() * step
+                            let x1 = x0 + step
+                            if level < 0.0 {
+                                c.line(ui.canvas.Pt.new(x0, 22.0), ui.canvas.Pt.new(x1, 22.0), ui.canvas.StrokeStyle { width: 2.0, ink: fg })
+                            } else if s.mods.solid_wave {
+                                let a = ui.canvas.Pt.new(x0, 22.0 - prior)
+                                let b = ui.canvas.Pt.new(x0, 22.0 + prior)
+                                let j = ui.canvas.Pt.new(x1, 22.0 - half)
+                                let k = ui.canvas.Pt.new(x1, 22.0 + half)
+                                c.tri_solid(a, j, b, fg, 0)
+                                c.tri_solid(b, j, k, fg, 0)
+                            } else {
+                                let mid = x0 + step * 0.5
+                                c.line(ui.canvas.Pt.new(mid, 22.0 - half), ui.canvas.Pt.new(mid, 22.0 + half), ui.canvas.StrokeStyle { width: step * 0.64, caps: ui.CAP_ROUND, ink: fg })
+                            }
+                            prior = half
+                        }
                     }
+                    v.decorative()
                 }
+            }
+            v.canvas("markers", ui.Size { w, h: 44.0 }) { mut c, _ =>
                 if ms > 0 {
                     for mark in [s.play.a, s.play.b] {
                         if mark is .Some(t) {
                             let x = w * t.to_f32() / ms.to_f32()
                             c.line(ui.canvas.Pt.new(x, 2.0), ui.canvas.Pt.new(x, 42.0), ui.canvas.StrokeStyle { width: 2.0, ink: ink(0xffbf55) })
                         }
+                    }
+                    if hot {
+                        let playing = std.f32.clamp(needle, 1.0, w - 1.0)
+                        c.line(ui.canvas.Pt.new(playing, 3.0), ui.canvas.Pt.new(playing, 41.0), ui.canvas.StrokeStyle { width: 2.0, ink: color })
                     }
                     let pos = std.f32.clamp(preview * w, 1.0, w - 1.0)
                     c.line(ui.canvas.Pt.new(pos, 1.0), ui.canvas.Pt.new(pos, 43.0), ui.canvas.StrokeStyle { width: 2.0, ink: if hot { ink(TEXT) } else { color } })
@@ -74,8 +124,21 @@ fn draw_wave(mut v: ui.View<Msg>, s: State, w: f32) {
             .Leave => .Send(.HoverTime(.None))
             _ => .Pass
         } }
+        let seek = (ms.to_f64() * preview.to_f64()).to_u64()
+        if hot && w > 210.0 {
+            let left = std.f32.clamp(w * preview - 32.0, 64.0, w - 128.0)
+            v.row("preview", ui.Box { h: px(18.0), align: .Center }) { v =>
+                line(mut v, "elapsed", clock(s.play.at_ms), px(64.0), type_of(12.5, DIGITS, DIM))
+                v.spacer("before", px(left - 64.0), px(1.0))
+                v.row("stamp", ui.Box { w: px(64.0), h: px(18.0), align: .Center, justify: .Center, style: v.style(ui.Style { bg: .Some(white(0.10)), corners: .Capsule }) }) { v =>
+                    word(mut v, "time", clock(seek), type_of(12.5, DIGITS, TEXT))
+                }
+                v.space()
+                draw_wave_time(mut v, s, ms)
+            }
+            return
+        }
         v.row("times", ui.Box { h: px(18.0), align: .Center }) { v =>
-            let seek = (ms.to_f64() * preview.to_f64()).to_u64()
             line(mut v, "elapsed", clock(if hot { seek } else { s.play.at_ms }), .Hug, type_of(12.5, DIGITS, if hot { s.skin().bright } else { DIM }))
             v.space()
             if w > 210.0 {
@@ -87,7 +150,7 @@ fn draw_wave(mut v: ui.View<Msg>, s: State, w: f32) {
                 }
                 v.space()
             }
-            line(mut v, "total", clock(ms), .Hug, type_of(12.5, DIGITS, DIM))
+            draw_wave_time(mut v, s, ms)
         }
     }
 }

@@ -1,5 +1,6 @@
 /// A fixed-size in-memory overview. An empty bucket means we haven't heard that part yet.
-/// Only local files are read ahead. A stream contributes levels as the player writes to WASAPI.
+/// Local tracks can be read in full. Streams use the speaker feed and, optionally,
+/// a separate decoder for the part of the track already buffered in memory.
 namespace bloodify
 
 const BUCKETS: u64 = 1024
@@ -49,7 +50,12 @@ fn Overview.write(mut w: Overview, ticket: u64, at: u64, samples: [f32]) {
 
 /// Read on the existing file worker. Stop promptly after a skip, on reset or at shutdown.
 fn scan_local(ticket: u64, path: str, ring: std.sync.Mutex<Ring>) needs { sound.Mac } fails { sound.Error } {
-    let frames = ring.with { mut r => if r.overview.ticket == ticket { r.overview.frames } else { 0 } }
+    if ticket == 0 { return }
+    let frames = ring.with { mut r =>
+        if r.overview.ticket == ticket { r.overview.frames }
+        else if r.upcoming.ticket == ticket { r.upcoming.frames }
+        else { 0 }
+    }
     if frames == 0 || frames > 44100 * 3600 { return }
     let file = sound.File.open(path)?
     defer file.close()
@@ -57,7 +63,7 @@ fn scan_local(ticket: u64, path: str, ring: std.sync.Mutex<Ring>) needs { sound.
     let block: Vec<f32> = Vec.filled(16384, 0.0)
     let at: u64 = 0
     while at < frames {
-        if ring.with({ mut r => r.overview.ticket }) != ticket { return }
+        if !ring.with({ mut r => r.overview.ticket == ticket || r.upcoming.ticket == ticket }) { return }
         let n = file.read(mut block)?
         if n == 0 { break }
         wave.add(block[0..n * 2], at, frames)
@@ -69,6 +75,9 @@ fn scan_local(ticket: u64, path: str, ring: std.sync.Mutex<Ring>) needs { sound.
             r.overview.levels = wave.clone()
             r.overview.complete = true
             r.overview.revision += 1
+        } else if r.upcoming.ticket == ticket {
+            r.upcoming.levels = wave.clone()
+            r.upcoming.complete = true
         }
     }
 }
@@ -77,6 +86,8 @@ fn scan_local(ticket: u64, path: str, ring: std.sync.Mutex<Ring>) needs { sound.
 /// of peaks. A partial listen can fill more buckets the next time it plays.
 struct WaveHistory {
     watching: u64 = 0
+    next: u64 = 0
+    ahead: bool = false
     revision: u64 = 0
     recent: Vec<Overview> = []
 }
@@ -108,12 +119,29 @@ fn State.overview(mut s: State, ring: std.sync.Mutex<Ring>, chores: std.sync.Cha
         let uri = if keep && ticket != 0 && s.song_now() is .Some(x) && x.uri.starts_with("spotify:track:") { x.uri.clone() } else { "" }
         let frames = std.num.min(duration, 86_400_000) * 441 / 10
         s.play.wave = Envelope {}
-        ring.with { mut r =>
+        let current = if s.song_now() is .Some(x) { x.uri.clone() } else { "" }
+        let prepared = ring.with { mut r =>
             let old = std.mem.replace(mut r.overview, Overview {})
             r.overview = history.start(move old, ticket, uri, frames, keep)
+            if ticket == 0 || !s.mods.wave_ahead || r.upcoming.uri != current || r.upcoming.frames != frames { return false }
+            r.overview.merge(r.upcoming.levels)
+            r.overview.complete = r.upcoming.complete
+            r.overview.complete || (r.upcoming.ticket == ticket && r.queued)
         }
-        if ticket != 0 && s.song_now() is .Some(x) && x.is_local() {
+        if ticket != 0 && !prepared && s.song_now() is .Some(x) && x.is_local() {
             let _ = chores.try_send(.Overview { ticket, path: x.uri.replace("file:", "") })
+        }
+    }
+    let next = if ticket != 0 && s.mods.wave_ahead && s.ready is .Some((k, _)) { k } else { 0 }
+    if history.next != next {
+        history.next = next
+        s.prepare_overview(next, ring, chores)
+    }
+    let ahead = ticket != 0 && s.mods.wave_ahead && keep && s.song_now() is .Some(x) && x.uri.starts_with("spotify:track:")
+    if changed || history.ahead != ahead {
+        history.ahead = ahead
+        ring.with { mut r =>
+            r.ahead.reset(if ahead && !r.overview.levels.full() { ticket } else { 0 })
         }
     }
     if ticket == 0 { return changed }

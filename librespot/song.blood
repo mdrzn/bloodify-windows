@@ -11,6 +11,8 @@ priv const START_MOST: u64 = 20_000_000_000
 priv const LOAD_MOST: u64 = 262_144
 /// Half a minute at the highest quality.
 priv const READ_AHEAD: u64 = 1_310_720
+/// Upper bound for optional local read-ahead. Network limits always use g.ahead.
+priv const CACHE_AHEAD: u64 = 12 * 1_048_576
 /// The file is kept in pieces, each there only while it may be of use.
 priv const PIECE: u64 = 65_536
 /// So much stays behind the reader, for a short jump back.
@@ -55,6 +57,8 @@ pub struct Song {
     priv skip: u64
     priv at: u64
     priv ahead: u64
+    priv cache_ahead: bool = false
+    priv cache_miss: u64 = 0
     priv failures: u64
     /// After a failure, when the next load may start.
     priv calm_until: u64
@@ -223,7 +227,7 @@ priv fn address_end(url: str) -> Option<u64> {
 /// Loads the first bytes, which also tell the size, and looks whether the key was right.
 priv fn song_begin(mut g: Song) needs { Web, Disk, Journal, std.sys.Clock } fails { Error } {
     let doing = "loading the song"
-    if has_mark(g, 0) && disk_take(mut g, 0) { return song_head(mut g)? }
+    if has_mark(g, 0) && disk_take(mut g, 0, false) { return song_head(mut g)? }
     let until = std.sys.Clock.now() + START_MOST
     let last: Error = .Network { doing: doing.clone(), why: "no server had it" }
     let known = g.size
@@ -365,7 +369,8 @@ priv fn tidy(mut g: Song) {
     g.tidy_at = g.at / PIECE
     let low = if g.at > KEEP_BEHIND { (g.at - KEEP_BEHIND) / PIECE } else { 0 }
     // Loads on their way may reach a little further than `ahead`.
-    let high = std.num.min(g.at + std.num.min(g.ahead, g.size) + 2 * LOAD_MOST, g.size)
+    let usual = std.num.min(g.at + std.num.min(g.ahead, g.size) + 2 * LOAD_MOST, g.size)
+    let high = if g.cache_ahead { std.num.max(usual, g.at + CACHE_AHEAD) } else { usual }
     for i in 1..g.pieces.len() {
         if g.pieces[i].is_empty() || (i >= low && i * PIECE < high) { continue }
         g.pieces[i] = []
@@ -485,18 +490,50 @@ pub fn Song.held(g: Song) -> u64 {
     n
 }
 
+/// Keep the usual two-piece budget of the playback reader.
+priv fn read_cached(mut g: Song) needs { Disk, Journal } {
+    let want = ready_from(g, g.at)
+    let limit = std.num.min(g.at + std.num.min(g.ahead, g.size), g.size)
+    for _ in 0u64..2 {
+        if want >= limit || !has_mark(g, want / PIECE) { break }
+        if !disk_take(mut g, want / PIECE, false) { break }
+        want = ready_from(g, want)
+    }
+}
+
+/// When the output device has enough samples, the player can extend the
+/// memory buffer by one cached piece. Never replace a missing piece, touch
+/// a pending load or change the network window. A miss waits for playback.
+pub fn Song.preview_cached(mut g: Song, enabled: bool, requested: Option<u64>) needs { Disk, Journal } {
+    if !enabled {
+        g.cache_miss = 0
+        if g.cache_ahead {
+            g.cache_ahead = false
+            tidy(mut g)
+        }
+        return
+    }
+    let .Some(offset) = requested else { return }
+    if g.disk == 0 || !g.begun || offset >= g.len() { return }
+    let at = offset + g.skip
+    if at < g.at || at - g.at >= CACHE_AHEAD || at != ready_from(g, g.at) { return }
+    let i = at / PIECE
+    if !has_mark(g, i) || g.cache_miss == i + 1 || on_its_way(g, i) { return }
+    if !disk_take(mut g, i, true) {
+        if Disk.state(g.disk) is .Ready { g.cache_miss = i + 1 }
+        return
+    }
+    g.cache_miss = 0
+    g.cache_ahead = true
+}
+
 /// Fills `out` with the next Ogg bytes as far as they are there, and keeps the loading going. Never waits.
 /// An error stays until `Session.renew`; the place is kept.
 pub fn Song.read(mut g: Song, mut out: [u8]) -> Read needs { Web, Disk, Journal, std.sys.Clock } fails { Error } {
     if g.at >= g.size { return .End }
     g.begun = true
     // What the disk has needs no network.
-    let taken: u64 = 0
-    let want = ready_from(g, g.at)
-    while taken < 2 && want < std.num.min(g.at + std.num.min(g.ahead, g.size), g.size) && has_mark(g, want / PIECE) && disk_take(mut g, want / PIECE) {
-        taken += 1
-        want = ready_from(g, want)
-    }
+    read_cached(mut g)
     if g.broken is .None { song_pump(mut g) ?? () }
     let _ = song_fill(mut g)
     let n = std.num.min(ready_from(g, g.at) - g.at, out.len())
@@ -544,6 +581,20 @@ pub fn Song.tend(mut g: Song) -> u64 needs { Web, Disk, Journal, std.sys.Clock }
     // Also of the reader's loads: while it is paused nobody else does.
     if g.broken is .None && !g.loads.is_empty() { song_take_in(mut g) ?? () }
     song_fill(mut g)
+}
+
+/// A short view into the open player's existing read-ahead buffer. Stops at
+/// the first hole or piece boundary. No I/O, disk reads or cursor changes.
+pub fn Song.buffered_piece(g: Song, offset: u64) -> [u8] {
+    if offset >= g.len() { return [] }
+    let at = offset + g.skip
+    let end = ready_from(g, at)
+    if end <= at { return [] }
+    let i = at / PIECE
+    let from = at % PIECE
+    let to = std.num.min(from + end - at, g.pieces[i].len())
+    if to <= from { return [] }
+    g.pieces[i].view_of()[from..to]
 }
 
 /// How many bytes of it are on the disk, and whether that is all of it.

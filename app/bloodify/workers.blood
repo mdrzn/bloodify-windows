@@ -6,7 +6,7 @@ pub struct Pic { pub want: Want, pub pixels: Vec<u8>, pub side: u32, pub tokens:
 pub enum Painted { Here(Pic), Missing(Want) }
 
 /// What the two workers do: pictures, and the files on this PC.
-pub enum Chore { Overview { ticket: u64, path: str }, Paint(Want), Files(ToFiles), Rest }
+pub enum Chore { Buffered(WavePiece), Intro(WavePiece), Overview { ticket: u64, path: str }, Paint(Want), Files(ToFiles), Rest }
 
 /// A worker. It ends when its inbox closes.
 pub fn work_on(ring: std.sync.Mutex<Ring>, dir: str, made_up: str, inbox: std.sync.Channel<Chore>, out: std.sync.Channel<Painted>, news: std.sync.Channel<News>, wake: () -> ()) needs { librespot.Web, librespot.Journal, std.sys.Fs, std.tasks.Tasks, MacAny, sound.Mac } {
@@ -20,6 +20,8 @@ pub fn work_on(ring: std.sync.Mutex<Ring>, dir: str, made_up: str, inbox: std.sy
             busy = true
             match move c {
                 .Overview { ticket, path } => scan_local(ticket, path, ring) ?? {}
+                .Buffered(piece) => measure_buffer(move piece, ring)
+                .Intro(piece) => measure_intro(piece, ring)
                 .Paint(w) => {
                     let made = try { paint(dir, made_up, w)? } catch { NoPicture {} => Painted.Missing(w.clone()) }
                     let _ = out.try_send(made)

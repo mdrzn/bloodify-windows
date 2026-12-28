@@ -41,13 +41,21 @@ Click **Settings** above Home, then choose **Customize**. A collapsed sidebar sh
 ### Playback
 
 - **Waveform seek bar** moves the controls to the left. Hover for a time, click to jump, or drag and release to seek. Enable **Solid waveform** to connect the bars.
+- **Waveform read-ahead** lets a background worker measure upcoming audio already in the playback buffer. The timestamp follows the pointer while the playhead stays visible.
+- **Waveform contrast** makes the difference between quiet and loud sections more visible. **Time remaining** counts down to the end of the track. Click the time at the right edge to switch between the countdown and the track duration.
 - **A–B loop** uses **B** three times to set the start, set the end and clear the loop. Leave at least half a second between the points. Seeking outside the loop clears it. You can also use **Ctrl+K**.
 - **End-of-track timer** adds **Stop after this track** to the tray timer, the command palette and the current track’s context menu. It overrides repeat. Choosing another track cancels the timer.
 - **Lyrics timing** adds 100 ms steps to synchronized lyrics. Positive values delay the text. Click the offset to reset it for this track. Timing also affects where a click on a line takes you.
 
-![Waveform and seek position for a local stereo test file](docs/windows-wave.png)
+Read-ahead, contrast and the countdown are available in the source build. The Preview 2 download above includes the original waveform controls.
 
-The waveform uses actual audio levels. For local tracks up to an hour long, a background worker scans the whole file. For longer files and built-in Spotify playback, the player fills the waveform as you listen. Unmeasured regions stay flat and seekable. Soloist supplies no audio levels, so its timeline stays flat.
+![Waveform with the playhead, hover time and countdown for a local stereo test file](docs/windows-wave.png)
+
+The waveform uses actual audio levels. For local tracks up to an hour long, a background worker scans the whole file. For longer files and built-in Spotify playback, the player normally fills the waveform as you listen. Unmeasured regions stay flat and seekable. Soloist supplies no audio levels, so its timeline stays flat.
+
+With read-ahead enabled, the worker can scan the next local file from the queue, subject to the same one-hour limit. For streams it measures the audio already buffered for playback. It can also use the beginning of the track the player has prepared for gapless playback.
+
+The built-in player can extend its buffer with data already in its local cache, up to a 12 MiB window. How far ahead you can see depends on buffering, bitrate and what is in the cache. A first listen and long seeks can still leave gaps. Read-ahead uses extra CPU and memory. It leaves network buffering unchanged and makes no requests for audio analysis.
 
 When you replay a Spotify track, Bloodify immediately shows the parts it measured earlier and keeps filling the gaps. It remembers levels for up to 64 recent tracks in memory. Turning the waveform off, signing out or quitting clears them. This feature makes no additional audio requests.
 

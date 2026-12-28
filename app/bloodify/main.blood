@@ -111,7 +111,7 @@ pub fn run_app(move mode: Mode, each: (u64, State) -> bool) -> u8 needs { libres
     scope {
         let quiet = mode.quiet
         let t0 = fork { if mode.lag > 0 { pass_late(mode.lag, late, deck) } }
-        let t1 = fork { provide { sound.Mac } { play_on(quiet, deck, library, told, now, ring) { MacAny.wake() } } }
+        let t1 = fork { provide { sound.Mac } { play_on(quiet, chores, deck, library, told, now, ring) { MacAny.wake() } } }
         // Read first: the session is opened with the song from the last time.
         let s = State.started(d.state)
         // Asked for before anything else, so that it is the first thing the session does.
@@ -133,7 +133,7 @@ pub fn run_app(move mode: Mode, each: (u64, State) -> bool) -> u8 needs { libres
 
         out = window_loop(mode, d, mut s, began, news, told, deck, late, library, chores, painted, screen, solo, now, ring, frame, each)
 
-        ring.with { mut r => r.overview = Overview {} }
+        ring.with { mut r => r.overview = Overview {}; r.upcoming = Overview {}; r.ahead.reset(0) }
         s.ended(d.state)
         // Nobody waits for the network when the person has said goodbye.
         if !mode.quiet { MacWindow.leave() }

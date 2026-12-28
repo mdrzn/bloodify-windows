@@ -1,0 +1,77 @@
+namespace librespot
+
+test "a buffered view stops at a hole or piece edge without changing the read cursor" {
+    let a: Vec<u8> = Vec.filled(PIECE, 7)
+    a[0] = 33
+    a[OWN_HEADER] = 45
+    let track = Track { uri: Uri.parse("spotify:track:0000000000000000000000")? }
+    let stream = Song {
+        track, kbits: 320, gain: Gain { track_db: 0.0, track_peak: 1.0, album_db: 0.0, album_peak: 1.0 },
+        file: [0; 20], cipher: AudioCipher.new([0; 16]), addresses: [],
+        size: PIECE + 10, pieces: [a, Vec.filled(10, 4)], tidy_at: 0,
+        have: [Span { from: 0, to: PIECE + 3 }, Span { from: PIECE + 7, to: PIECE + 10 }],
+        loads: [], skip: OWN_HEADER, at: OWN_HEADER + 100, ahead: READ_AHEAD, failures: 0, calm_until: 0, broken: .None,
+        disk: 0, marks: [], begun: false, fill: .None, fill_bytes: [], fill_next: 0, fill_failures: 0,
+    }
+    let split = PIECE - OWN_HEADER
+    assert stream.buffered_piece(0).len() == split && stream.buffered_piece(0)[0] == 45
+    assert stream.buffered_piece(split - 1).len() == 1
+    assert stream.buffered_piece(split).len() == 3 && stream.buffered_piece(split)[0] == 4
+    assert stream.buffered_piece(split + 3).is_empty() && stream.buffered_piece(split + 6).is_empty()
+    assert stream.buffered_piece(split + 7).len() == 3
+    assert stream.buffered_piece(stream.len()).is_empty() && stream.buffered_piece(std.u64.MAX).is_empty()
+    assert stream.position() == 100 && stream.loads.is_empty()
+}
+
+/// Deterministic cache entries. No host files, network or credentials.
+priv layer Disk.PreviewFixture: Disk {
+    fn open(_name: str, _afresh: bool) -> u64 { 1 }
+    fn length(_h: u64) -> u64 { 0 }
+    fn get(_h: u64, _at: u64, mut out: [u8]) -> bool {
+        for i in 0..out.len() { out[i] = 27 }
+        true
+    }
+    fn put(_h: u64, _at: u64, _data: [u8], _mark_at: u64, _mark: [u8]) -> bool { false }
+    fn state(_h: u64) -> DiskState { .Ready }
+    fn close(_h: u64) {}
+    fn note(_name: str) -> Vec<u8> { [] }
+    fn put_note(_name: str, _data: [u8]) {}
+    fn size() -> u64 { 0 }
+    fn clear() {}
+}
+
+test "local read-ahead respects the normal disk budget and never schedules a network retry" {
+    provide { Disk.PreviewFixture, Journal.Quiet } {
+        let n = CACHE_AHEAD / PIECE + 6
+        let track = Track { uri: Uri.parse("spotify:track:0000000000000000000000")? }
+        let mark = mark_of(Vec.filled(PIECE, 27u8))
+        let song = Song {
+            track, kbits: 320, gain: Gain { track_db: 0.0, track_peak: 1.0, album_db: 0.0, album_peak: 1.0 },
+            file: [0; 20], cipher: AudioCipher.new([0; 16]), addresses: [],
+            size: n * PIECE, pieces: [[] for _ in 0..n], tidy_at: 0, have: [], loads: [],
+            skip: 0, at: 0, ahead: READ_AHEAD, failures: 0, calm_until: 0, broken: .None,
+            disk: 1, marks: Vec.filled(n, mark), begun: true, fill: .None, fill_bytes: [], fill_next: 0, fill_failures: 0,
+        }
+        for _ in 0..n { read_cached(mut song) }
+        assert song.buffered() == READ_AHEAD
+        song.preview_cached(true, .None)
+        song.preview_cached(true, .Some(READ_AHEAD + PIECE))
+        assert song.buffered() == READ_AHEAD
+        song.preview_cached(true, .Some(READ_AHEAD))
+        assert song.buffered() == READ_AHEAD + PIECE
+        let first = song.buffered() / PIECE
+        song.marks[first] = 1
+        song.preview_cached(true, .Some(first * PIECE))
+        assert song.marks[first] == 1 && song.buffered() == first * PIECE
+        song.preview_cached(false, .None)
+        song.marks[first] = 0
+        song.preview_cached(true, .Some(first * PIECE))
+        assert song.buffered() == first * PIECE
+        song.marks[first] = mark
+        for i in first..n { song.preview_cached(true, .Some(i * PIECE)) }
+        assert song.buffered() == CACHE_AHEAD
+        assert song.position() == 0 && song.loads.is_empty() && song.fill is .None && song.ahead == READ_AHEAD
+        song.preview_cached(false, .None)
+        assert song.buffered() == READ_AHEAD + 2 * LOAD_MOST && song.position() == 0
+    }
+}

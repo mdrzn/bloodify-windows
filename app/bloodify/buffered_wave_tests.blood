@@ -1,0 +1,162 @@
+namespace bloodify
+
+/// Six seconds of synthetic stereo test data at 44.1 kHz. Silence, noise,
+/// then the same kind of noise at a lower level. No Spotify session involved.
+priv fn wave_fixture() -> Vec<u8> needs { std.sys.Fs } {
+    std.sys.Fs.read("app/bloodify/testdata/levels.ogg") ?? []
+}
+
+test "buffered waveform fills future levels from arbitrary fragments before speaker writes" {
+    provide { std.sys.Host } {
+        let data = wave_fixture()
+        assert data.len() > 4000
+        let ring = std.sync.Mutex.new(Ring.new())
+        defer { let _ = std.sync.Mutex.into_inner(move ring) }
+        ring.with { mut r =>
+            r.overview = Overview { ticket: 5, frames: 44100 * 6 }
+            r.ahead.reset(5)
+        }
+        let i: u64 = 0
+        while i < data.len() {
+            let end = std.num.min(data.len(), i + 1397)
+            let generation = ring.with { mut r =>
+                assert !r.ahead.busy
+                r.ahead.busy = true
+                r.ahead.generation
+            }
+            measure_buffer(WavePiece { ticket: 5, generation, bytes: data.slice(i, end), jump: false, last: end == data.len() }, ring)
+            i = end
+        }
+        let peaks = ring.with { mut r => r.overview.levels.clone() }
+        assert peaks.peaks.len() == BUCKETS
+        assert peaks.level(0, 6) >= 0.0 && peaks.level(0, 6) < 0.01
+        assert peaks.level(2, 6) > 0.1
+        assert peaks.level(5, 6) > 0.001 && peaks.level(5, 6) < 0.08
+        assert ring.with({ mut r => r.end == 0 && !r.ahead.busy && r.ahead.decoder is .None })
+    }
+}
+
+test "a reset or skip discards late waveform results even on the same play" {
+    provide { std.sys.Host } {
+        let bytes = wave_fixture()
+        assert bytes.len() > 4000
+        let ring = std.sync.Mutex.new(Ring.new())
+        defer { let _ = std.sync.Mutex.into_inner(move ring) }
+        ring.with { mut r =>
+            r.overview = Overview { ticket: 7, frames: 44100 * 6 }
+            r.ahead.reset(7)
+            r.ahead.reset(0)
+            r.ahead.reset(7)
+            r.ahead.busy = true
+        }
+        measure_buffer(WavePiece { ticket: 7, generation: 1, bytes: bytes.clone(), jump: false, last: true }, ring)
+        measure_buffer(WavePiece { ticket: 8, generation: 3, bytes, jump: false, last: true }, ring)
+        assert ring.with({ mut r => r.ahead.busy && r.overview.revision == 0 && r.overview.levels.peaks.is_empty() })
+        measure_buffer(WavePiece { ticket: 7, generation: 3, bytes: [0u8, 1, 2], jump: true, last: false }, ring)
+        assert ring.with({ mut r => !r.ahead.busy && r.ahead.ticket == 0 && r.overview.levels.peaks.is_empty() })
+        ring.with { mut r => r.overview.write(7, 0, [0.5, 0.5]) }
+        assert ring.with({ mut r => r.overview.levels.level(0, 6) > 0.45 })
+    }
+}
+
+test "upgrading keeps old settings and opts out of extra decoding" {
+    let c = std.json.decode<Custom>("{\"wave\":true,\"solid_wave\":true,\"theme\":3}")?
+    assert c.wave && c.solid_wave && c.theme == 3 && !c.wave_ahead
+}
+
+test "the first buffered levels cross a gapless boundary only for the chosen track" {
+    provide { std.sys.Host } {
+        let s = pretend_state()
+        s.mods.wave = true
+        s.mods.wave_ahead = true
+        s.ticket = 40
+        s.playing = 40
+        s.prepare()
+        let .Some((next, _)) = s.ready else { assert false; return }
+        let ring = std.sync.Mutex.new(Ring.new())
+        defer { let _ = std.sync.Mutex.into_inner(move ring) }
+        let jobs: std.sync.Channel<Chore> = std.sync.Channel.unbounded()
+        defer std.sync.Channel.release(move jobs)
+        let h = WaveHistory {}
+        assert s.overview(ring, jobs, mut h)
+        assert ring.with({ mut r => r.upcoming.ticket == next && r.ahead.ticket == 40 })
+        let bytes = wave_fixture()
+        measure_intro(WavePiece { ticket: next, generation: 0, bytes: bytes.clone(), jump: false, last: true }, ring)
+        assert ring.with({ mut r => r.upcoming.levels.level(0, 6) > 0.1 && r.overview.levels.peaks.is_empty() })
+        s.told(.Followed(next), mut ui.Cmds.new<Msg>())
+        assert s.overview(ring, jobs, mut h)
+        assert s.play.wave.level(0, 6) > 0.1 && s.play.wave.level(5, 6) < 0.0
+        s.mods.wave_ahead = false
+        let _ = s.overview(ring, jobs, mut h)
+        measure_intro(WavePiece { ticket: next, generation: 0, bytes, jump: false, last: true }, ring)
+        assert ring.with({ mut r => r.ahead.ticket == 0 && r.upcoming.ticket == 0 && r.upcoming.levels.peaks.is_empty() })
+        s.mods.wave = false
+        let _ = s.overview(ring, jobs, mut h)
+        assert h.recent.is_empty() && s.play.wave.peaks.is_empty()
+    }
+}
+
+test "queued local files can finish scanning before they start and cancellation forgets the queue" {
+    provide { std.sys.Host } {
+        let s = pretend_state()
+        let id = s.lib.songs.put(Song { uri: "file:sample.wav", ms: 10000 })
+        s.queue.mine = []
+        s.queue.add([id])
+        s.mods.wave = true
+        s.mods.wave_ahead = true
+        s.ticket = 11
+        s.playing = 11
+        s.prepare()
+        let ring = std.sync.Mutex.new(Ring.new())
+        defer { let _ = std.sync.Mutex.into_inner(move ring) }
+        let jobs: std.sync.Channel<Chore> = std.sync.Channel.unbounded()
+        defer std.sync.Channel.release(move jobs)
+        let h = WaveHistory {}
+        let _ = s.overview(ring, jobs, mut h)
+        let .Ok(.Overview { ticket, path }) = jobs.try_recv() else { assert false; return }
+        assert ticket == 12 && path == "sample.wav"
+        ring.with { mut r =>
+            r.upcoming.levels.peaks = Vec.filled(BUCKETS, 0.25)
+            r.upcoming.complete = true
+        }
+        s.told(.Followed(ticket), mut ui.Cmds.new<Msg>())
+        let _ = s.overview(ring, jobs, mut h)
+        assert s.play.wave.level(2, 6) == 0.25 && jobs.len() == 0
+        s.ready = .None
+        let _ = s.overview(ring, jobs, mut h)
+        assert ring.with({ mut r => r.upcoming.ticket == 0 && r.overview.complete })
+    }
+}
+
+test "a backward seek can fill gaps even after the last page and invalidates pending work" {
+    let ring = Ring.new()
+    ring.overview = Overview { ticket: 4, frames: 44100 * 6 }
+    ring.ahead.reset(4)
+    ring.ahead.offset = 200000
+    ring.overview.levels.peaks = Vec.filled(BUCKETS, 0.2)
+    ring.overview.levels.peaks[420] = -1.0
+    ring.seek_wave(5, 80000)
+    assert ring.ahead.offset == 200000
+    ring.seek_wave(4, 80000)
+    assert ring.ahead.ticket == 4 && ring.ahead.generation == 2 && ring.ahead.offset == 0
+    assert ring.ahead.resume == 80000 && ring.overview.levels.peaks[800] == 0.2
+    ring.overview.levels.peaks[420] = 0.5
+    ring.seek_wave(4, 45000)
+    assert ring.ahead.ticket == 0 && !ring.ahead.busy && ring.overview.levels.full()
+}
+
+test "the waveform clock counts down from actual playback and clamps overshoot" {
+    assert wave_time(0, 0, true) == "0:00"
+    assert wave_time(217000, 12000, false) == "3:37"
+    assert wave_time(217000, 12345, true) == "-3:25"
+    assert wave_time(217000, 216999, true) == "-0:01"
+    assert wave_time(217000, 220000, true) == "0:00"
+    assert wave_time(3700000, 5000, true) == "-1:01:35"
+}
+
+test "waveform contrast separates quiet sections while keeping a flat baseline for gaps" {
+    assert wave_height(-1.0, true) == 1.0 && wave_height(0.0, false) == 1.0
+    assert wave_height(0.05, true) < wave_height(0.05, false)
+    assert wave_height(0.1, true) > wave_height(0.05, true)
+    assert wave_height(1.0, true) == 18.0 && wave_height(1.0, false) == 18.0
+}

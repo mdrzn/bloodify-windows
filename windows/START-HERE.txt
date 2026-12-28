@@ -19,8 +19,11 @@ V / N / F11     Visualizer, switch visual, full screen
 Click Settings above Home or press Ctrl+, then choose Customize.
 The collapsed sidebar shows the gear alone. All extras start off.
 Choose a theme, enter an accent color or turn on the waveform seek bar.
-Streaming fills the waveform as you listen. During this session, replaying
-a track restores its measured levels. You can seek in flat sections too.
+Waveform read-ahead uses the built-in player's buffer and local cache.
+The visible range varies. You can seek in unmeasured areas too. Replaying a
+track in this session restores its measured levels. Soloist has no levels.
+Click the time on the right of the waveform to see how much time is left.
+Use Waveform contrast to bring out quiet passages.
 Reset to defaults keeps bookmarks and lyric offsets.
 
 With the matching options enabled

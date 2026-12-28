@@ -103,11 +103,12 @@ priv fn disk_new(mut g: Song, size: u64) needs { Disk } {
 }
 
 /// Brings a piece from the disk into memory. False when it is not there, or not whole.
-priv fn disk_take(mut g: Song, i: u64) -> bool needs { Disk, Journal } {
+priv fn disk_take(mut g: Song, i: u64, speculative: bool) -> bool needs { Disk, Journal } {
     let b: Vec<u8> = Vec.filled(piece_len(g, i), 0)
     if !Disk.get(g.disk, piece_place(g, i), mut b) || mark_of(b) != g.marks[i] {
-        // It may still be on its way there.
-        if Disk.state(g.disk) is .Busy { return false }
+        // A speculative read outside the normal playback window is never
+        // grounds for invalidation or a network retry. Recheck at playback.
+        if speculative || Disk.state(g.disk) is .Busy { return false }
         Journal.note("piece $i on the disk is not whole; it comes from the network again")
         g.marks[i] = 0
         return false

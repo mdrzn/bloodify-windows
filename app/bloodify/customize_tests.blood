@@ -6,7 +6,7 @@ test "customization is opt-in including upgrades and resetting it preserves loca
     s.restore(old)
     assert std.json.encode(s.mods) == std.json.encode(Custom {})
     let c = ui.Cmds.new<Msg>()
-    for f in [Feature.Wave, .LoopAB, .SleepEnd, .Bookmarks, .SyncWords, .CheckAdd, .CopyMany, .Compact, .HideArt, .ArtColor, .PlainTitles, .Poster] {
+    for f in [Feature.Wave, .WaveAhead, .WaveContrast, .WaveRemaining, .SolidWave, .LoopAB, .SleepEnd, .Bookmarks, .SyncWords, .CheckAdd, .CopyMany, .Compact, .HideArt, .ArtColor, .PlainTitles, .Poster] {
         on(mut s, .Custom(f), mut c)
     }
     on(mut s, .Theme(3), mut c)
@@ -16,7 +16,8 @@ test "customization is opt-in including upgrades and resetting it preserves loca
     let t = State {}
     t.restore(copy)
     assert std.json.encode(t.mods) == std.json.encode(s.mods)
-    assert t.mods.theme == 3 && t.mods.compact && t.mods.wave && t.mods.poster
+    assert t.mods.wave_contrast && t.mods.wave_remaining && t.mods.solid_wave
+    assert t.mods.theme == 3 && t.mods.compact && t.mods.wave && t.mods.wave_ahead && t.mods.poster
     assert t.marks.len() == 1 && t.offset() == 100
     on(mut t, .Custom(.Reset), mut c)
     assert std.json.encode(t.mods) == std.json.encode(Custom {})

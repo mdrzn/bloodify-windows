@@ -6,6 +6,9 @@ pub struct Custom {
     pub theme: u64 = 0
     pub accent: u32 = 0
     pub solid_wave: bool = false
+    pub wave_ahead: bool = false
+    pub wave_contrast: bool = false
+    pub wave_remaining: bool = false
     pub wave: bool = false
     pub loop_ab: bool = false
     pub sleep_end: bool = false
@@ -21,7 +24,7 @@ pub struct Custom {
 }
 
 @derive(Copy, Eq)
-pub enum Feature { Wave, SolidWave, LoopAB, SleepEnd, SyncWords, Bookmarks, CheckAdd, CopyMany, Compact, Poster, ArtColor, PlainTitles, HideArt, Reset }
+pub enum Feature { Wave, SolidWave, WaveAhead, WaveContrast, WaveRemaining, LoopAB, SleepEnd, SyncWords, Bookmarks, CheckAdd, CopyMany, Compact, Poster, ArtColor, PlainTitles, HideArt, Reset }
 
 @derive(std.Json)
 pub struct Timing { pub uri: str, pub ms: i64 }
@@ -30,6 +33,9 @@ pub fn State.customize(mut s: State, f: Feature) {
     match f {
         .Wave => s.mods.wave = !s.mods.wave
         .SolidWave => s.mods.solid_wave = !s.mods.solid_wave
+        .WaveAhead => s.mods.wave_ahead = !s.mods.wave_ahead
+        .WaveContrast => s.mods.wave_contrast = !s.mods.wave_contrast
+        .WaveRemaining => s.mods.wave_remaining = !s.mods.wave_remaining
         .LoopAB => s.mods.loop_ab = !s.mods.loop_ab
         .SleepEnd => s.mods.sleep_end = !s.mods.sleep_end
         .SyncWords => s.mods.sync_words = !s.mods.sync_words

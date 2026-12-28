@@ -1,0 +1,184 @@
+/// An optional second decoder runs on an existing background worker. It sees
+/// only the active player's memory buffer. The speaker always has priority.
+namespace bloodify
+
+pub struct WavePiece {
+    ticket: u64
+    generation: u64
+    bytes: Vec<u8>
+    jump: bool
+    last: bool
+}
+
+/// At most one piece is outstanding for this playback. The generation also
+/// changes when the option is switched off and back on within the same song.
+pub struct WaveAhead {
+    ticket: u64 = 0
+    generation: u64 = 0
+    offset: u64 = 0
+    resume: u64 = 0
+    busy: bool = false
+    decoder: Option<vorbis.Decoder> = .None
+}
+
+fn WaveAhead.reset(mut a: WaveAhead, ticket: u64) {
+    a = WaveAhead { ticket, generation: a.generation + 1 }
+}
+
+fn Envelope.full(w: Envelope) -> bool {
+    w.peaks.len() == BUCKETS && !w.peaks.any({ value => value < 0.0 })
+}
+
+/// A jump to the end can leave a gap in the middle. Re-read only the resident
+/// header before jumping to the new speaker position. Ignore stale jobs.
+fn Ring.seek_wave(mut r: Ring, ticket: u64, pos: u64) {
+    if ticket == 0 || r.ahead.ticket != ticket || r.overview.ticket != ticket { return }
+    r.ahead.reset(if r.overview.levels.full() { 0 } else { ticket })
+    r.ahead.resume = pos
+}
+
+fn WaveAhead.accepts(a: WaveAhead, piece: WavePiece) -> bool {
+    a.busy && a.ticket != 0 && a.ticket == piece.ticket && a.generation == piece.generation
+}
+
+fn offer_buffer(mut song: librespot.Song, ticket: u64, slack: bool, ring: std.sync.Mutex<Ring>, chores: std.sync.Channel<Chore>) needs { librespot.Disk, librespot.Journal } {
+    if ticket == 0 { return }
+    let (active, busy, generation, offset, resume) = ring.with { mut r =>
+        (r.ahead.ticket == ticket && r.overview.ticket == ticket, r.ahead.busy, r.ahead.generation, r.ahead.offset, r.ahead.resume)
+    }
+    if !active { song.preview_cached(false, .None); return }
+    if busy { return }
+    if offset >= song.len() { return }
+    let at = if offset == 0 { 0 } else { std.num.max(offset, resume) }
+    if slack && song.buffered_piece(at).is_empty() { song.preview_cached(true, .Some(at)) }
+    // A long seek can evict part of the prefix. Resume on a real Ogg page.
+    if at != 0 && song.buffered_piece(at).is_empty() {
+        let start = song.position()
+        if at < start || at > start + song.buffered() { at = start }
+    }
+    let bytes = song.buffered_piece(at)
+    if bytes.is_empty() { return }
+    let end = at + bytes.len()
+    let copy: Vec<u8> = Vec.with_capacity(bytes.len())
+    copy.push_bytes(bytes)
+    let piece = WavePiece { ticket, generation, bytes: move copy, jump: at != offset, last: end == song.len() }
+    let send = ring.with { mut r =>
+        if r.ahead.generation != generation || r.ahead.ticket != ticket || r.overview.ticket != ticket { return false }
+        if offset != 0 { r.ahead.resume = 0 }
+        r.ahead.offset = end
+        r.ahead.busy = true
+        true
+    }
+    if send { let _ = chores.try_send(.Buffered(move piece)) }
+}
+
+/// Decode one piece without holding the speaker lock. A seek may leave gaps.
+/// Vorbis granule positions put the next block in its original time slot.
+fn measure_piece(mut decoder: vorbis.Decoder, piece: WavePiece, frames: u64) -> Option<Envelope> {
+    if piece.jump {
+        if decoder.info() is .None { return .None }
+        decoder.resync()
+    }
+    decoder.feed(piece.bytes)
+    if piece.last { decoder.finish() }
+    let wave = Envelope {}
+    let block: Vec<f32> = []
+    loop {
+        block.clear()
+        let step = decoder.next(mut block) ?? return .None
+        match step {
+            .NeedMore | .End => return .Some(move wave)
+            .Started => {
+                let .Some(info) = decoder.info() else { return .None }
+                if info.rate != 44_100 || info.channels != 2 { return .None }
+            }
+            .Frames(n) => {
+                if decoder.position() is .Some(end) && end >= n && block.len() == n * 2 {
+                    wave.add(block, end - n, frames)
+                }
+            }
+        }
+    }
+}
+
+fn measure_buffer(move piece: WavePiece, ring: std.sync.Mutex<Ring>) {
+    let decoder = vorbis.Decoder.new()
+    let frames = ring.with { mut r =>
+        if !r.ahead.accepts(piece) || r.overview.ticket != piece.ticket { return 0u64 }
+        if move std.mem.replace(mut r.ahead.decoder, .None) is .Some(previous) { decoder = move previous }
+        r.overview.frames
+    }
+    if frames == 0 { return }
+    let result = measure_piece(mut decoder, piece, frames)
+    ring.with { mut r =>
+        if !r.ahead.accepts(piece) || r.overview.ticket != piece.ticket { return }
+        if move result is .Some(wave) {
+            r.overview.merge(wave)
+            if !piece.last {
+                r.ahead.decoder = .Some(move decoder)
+            } else if r.overview.levels.full() {
+                r.ahead.reset(0)
+            }
+            // If the last page came after a seek, keep the ticket idle at
+            // EOF so a later seek can still fill unmeasured sections.
+            r.ahead.busy = false
+            return
+        }
+        // On unsupported input the speaker's own measurements keep working.
+        r.ahead.reset(0)
+    }
+}
+
+fn Overview.merge(mut target: Overview, wave: Envelope) {
+    if wave.peaks.len() != BUCKETS { return }
+    if target.levels.peaks.is_empty() { target.levels = wave.clone() } else {
+        for i in 0..BUCKETS { target.levels.peaks[i] = std.f32.max(target.levels.peaks[i], wave.peaks[i]) }
+    }
+    target.revision += 1
+}
+
+/// Only the next entry already chosen by the player's queue is eligible. A
+/// shuffle, loop, sleep timer or skip replaces the ticket and cancels work.
+fn State.prepare_overview(s: State, ticket: u64, ring: std.sync.Mutex<Ring>, chores: std.sync.Channel<Chore>) {
+    let next = Overview {}
+    let local = ""
+    if ticket != 0 && s.ready is .Some((k, key)) && k == ticket && s.queue.peek(false) is .Some(e) && e.key == key {
+        let song = s.lib.songs.get(e.song)
+        if song.ms > 0 && (song.is_local() || (s.who is .In { .. } && song.uri.starts_with("spotify:track:"))) {
+            next = Overview { ticket, uri: song.uri.clone(), frames: std.num.min(song.ms, 86_400_000) * 441 / 10 }
+            if song.is_local() { local = song.uri.replace("file:", "") }
+        }
+    }
+    ring.with { mut r =>
+        r.upcoming = move next
+        r.queued = !local.is_empty()
+    }
+    if !local.is_empty() { let _ = chores.try_send(.Overview { ticket, path: local }) }
+}
+
+/// For a stream parked by normal gapless playback, use only its first
+/// resident piece. Never ask the player to open or advance a stream.
+fn offer_intro(song: librespot.Song, ticket: u64, ring: std.sync.Mutex<Ring>, chores: std.sync.Channel<Chore>) {
+    if ticket == 0 || !ring.with({ mut r => r.upcoming.ticket == ticket && !r.queued }) { return }
+    let bytes = song.buffered_piece(0)
+    if bytes.is_empty() { return }
+    let copy: Vec<u8> = Vec.with_capacity(bytes.len())
+    copy.push_bytes(bytes)
+    let send = ring.with { mut r =>
+        if r.upcoming.ticket != ticket || r.queued { return false }
+        r.queued = true
+        true
+    }
+    if send {
+        let _ = chores.try_send(.Intro(WavePiece { ticket, generation: 0, bytes: move copy, jump: false, last: bytes.len() == song.len() }))
+    }
+}
+
+fn measure_intro(piece: WavePiece, ring: std.sync.Mutex<Ring>) {
+    let frames = ring.with { mut r => if r.upcoming.ticket == piece.ticket { r.upcoming.frames } else { 0u64 } }
+    if frames == 0 { return }
+    let decoder = vorbis.Decoder.new()
+    if measure_piece(mut decoder, piece, frames) is .Some(wave) {
+        ring.with { mut r => if r.upcoming.ticket == piece.ticket { r.upcoming.merge(wave) } }
+    }
+}

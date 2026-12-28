@@ -47,7 +47,15 @@ pub struct Now {
 pub fn Now.since(n: Now, t: u64) -> u64 { if n.playing && t > n.at_ns { std.num.min(t - n.at_ns, 150_000_000) } else { 0 } }
 
 /// The last half second that was written to the speaker, a fifth of it not heard yet: the visuals take what is heard.
-pub struct Ring { pub overview: Overview = Overview {}, priv data: Vec<f32>, pub end: u64 = 0, pub turn: u64 = 0 }
+pub struct Ring {
+    pub overview: Overview = Overview {}
+    pub ahead: WaveAhead = WaveAhead {}
+    pub upcoming: Overview = Overview {}
+    pub queued: bool = false
+    priv data: Vec<f32>
+    pub end: u64 = 0
+    pub turn: u64 = 0
+}
 pub fn Ring.new() -> Ring { Ring { data: Vec.filled(RING * 2, 0.0) } }
 const RING: u64 = 22_050
 
@@ -415,6 +423,8 @@ priv fn Deck.seek(mut d: Deck, ms: u64, ring: std.sync.Mutex<Ring>) needs { Deck
                 r.song[0].seek(0)
                 r.decoder = vorbis.Decoder.new()
             }
+            let position = r.song[0].position()
+            ring.with { mut shared => shared.seek_wave(r.ticket, position) }
             if frame > 0 { r.decoder.skip_to(frame) }
         }
         let mended = std.mem.replace(mut r.file, .None)
@@ -685,7 +695,7 @@ pub fn Deck.pull(mut d: Deck, frames: u64) needs { sound.Mac } {
 }
 
 /// The thread. It ends when it is told to.
-pub fn play_on(silent: bool, inbox: std.sync.Channel<ToPlayer>, errands: std.sync.Channel<ToLibrary>, told: std.sync.Channel<Told>, now: std.sync.Mutex<Now>, ring: std.sync.Mutex<Ring>, wake: () -> ()) needs { DeckWorld } {
+pub fn play_on(silent: bool, chores: std.sync.Channel<Chore>, inbox: std.sync.Channel<ToPlayer>, errands: std.sync.Channel<ToLibrary>, told: std.sync.Channel<Told>, now: std.sync.Mutex<Now>, ring: std.sync.Mutex<Ring>, wake: () -> ()) needs { DeckWorld } {
     let d = Deck.new(silent)
     defer Deck.close(move d)
     let clock = std.sys.Clock.now()
@@ -707,6 +717,17 @@ pub fn play_on(silent: bool, inbox: std.sync.Channel<ToPlayer>, errands: std.syn
         }
         let had = told.len()
         let n = d.turn(ring, errands, told)
+        if n.playing && d.follows is .None && d.reel is .Some(reel) && !reel.song.is_empty() {
+            let current = std.mem.replace(mut d.reel, .None)
+            if move current is .Some(r) {
+                // Leave at least 100 ms of sound queued before any optional disk read.
+                offer_buffer(mut r.song[0], n.ticket, d.written >= n.heard + 4410, ring, chores)
+                d.put_reel(move r)
+            }
+        }
+        if n.playing && d.next is .Some((ticket, uri)) {
+            for p in d.parked { if p.uri == uri { offer_intro(p.song, ticket, ring, chores); break } }
+        }
         now.with { mut x => if !x.solo { x = n } }
         if told.len() > had { wake() }
     }

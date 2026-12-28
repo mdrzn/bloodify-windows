@@ -97,7 +97,7 @@ pub fn run(move mode: Mode) -> u8 needs { World } {
         let quiet = mode.quiet
         let silent = mode.quiet || mode.silent
         let covers = "${mode.cache}/covers"
-        let t1 = fork { provide { sound.Mac } { bloodify.play_on(silent, deck, library, told, now, ring) { EngineBell.wake() } } }
+        let t1 = fork { provide { sound.Mac } { bloodify.play_on(silent, chores, deck, library, told, now, ring) { EngineBell.wake() } } }
         // Read first: the session is opened with the song from the last time.
         let s = bloodify.State.started(mode.state)
         let first = if s.restored() is .Some((uri, ms)) {
