@@ -134,7 +134,6 @@ pub fn run_app(move mode: Mode, each: (u64, State) -> bool) -> u8 needs { libres
         out = window_loop(mode, d, mut s, began, news, told, deck, late, library, chores, painted, screen, solo, now, ring, frame, each)
 
         ring.with { mut r => r.overview = Overview {}; r.upcoming = Overview {}; r.ahead.reset(0) }
-        s.ended(d.state)
         // Nobody waits for the network when the person has said goodbye.
         if !mode.quiet { MacWindow.leave() }
         let _ = deck.try_send(.Quit)
@@ -151,6 +150,8 @@ pub fn run_app(move mode: Mode, each: (u64, State) -> bool) -> u8 needs { libres
         let _ = t4.join()
         let _ = t7.join()
         let _ = t5.join()
+        // A pending autosave must never replace the final queue.
+        s.ended(d.state)
     }
     out
 }

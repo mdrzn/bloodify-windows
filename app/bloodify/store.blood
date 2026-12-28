@@ -49,6 +49,13 @@ pub struct Saved {
     pub now: str = ""
     pub place_in: u64 = 0
     pub mine: Vec<str> = []
+    // Older builds stored only the source list and current index. An empty
+    // tail must be distinguishable from a record without a saved order.
+    pub exact_queue: bool = false
+    pub manual_now: bool = false
+    pub after_row: u64 = 0
+    pub tail: Vec<u64> = []
+    pub extra: Vec<str> = []
     pub at_ms: u64 = 0
     pub songs: Vec<Song> = []
     pub sorts: Vec<SortKept> = []
@@ -58,7 +65,7 @@ pub struct Saved {
 
 /// Where in which song it stands, written every few seconds between two whole `Saved`; gone after a proper goodbye.
 @derive(std.Json)
-pub struct Standing { pub uri: str = "", pub at_ms: u64 = 0, pub place_in: u64 = 0, pub from: str = "", pub volume: f64 = 0.85 }
+pub struct Standing { pub exact: bool = false, pub manual: bool = false, pub uri: str = "", pub at_ms: u64 = 0, pub place_in: u64 = 0, pub from: str = "", pub volume: f64 = 0.85 }
 
 @derive(std.Json)
 pub struct Kept { pub songs: Vec<Song>, pub side: Vec<Side>, pub lists: Vec<List>, pub home: Vec<Shelf>, pub recent: Vec<Card> }
@@ -85,13 +92,49 @@ pub fn State.saved(s: State) -> Saved {
         x.mine.push(s.lib.songs.get(e.song).uri.clone())
         need.insert(e.song)
     }
+    for e in s.queue.rest {
+        if e.place < s.queue.context.len() && s.queue.context[e.place] == e.song {
+            x.tail.push(e.place)
+        } else {
+            // A manual entry dragged into the playlist section has no source row.
+            x.tail.push(s.queue.context.len() + x.extra.len())
+            x.extra.push(s.lib.songs.get(e.song).uri.clone())
+            need.insert(e.song)
+        }
+    }
     if s.queue.now is .Some(e) {
+        x.exact_queue = true
+        x.manual_now = e.mine
+        if s.queue.anchor() is .Some(i) { x.after_row = i + 1 }
         x.now = s.lib.songs.get(e.song).uri.clone()
         x.place_in = e.place
         need.insert(e.song)
     }
     for n in need.items_view() { x.songs.push(s.lib.songs.get(n).to_owned()) }
     x
+}
+
+/// Restore the actual order, not a fresh shuffle. Row numbers distinguish
+/// duplicate occurrences. Every entry receives a fresh drag and playback key.
+priv fn State.restore_queue(mut s: State, x: Saved, context: Vec<u32>, n: u32) -> bool {
+    if !x.exact_queue { return false }
+    let q = Queue { from: x.from.clone(), from_name: x.from_name.clone(), context: context.clone(), shuffle: x.shuffle, repeat: s.queue.repeat, seed: s.queue.seed }
+    let place = if x.place_in < context.len() && context[x.place_in] == n { x.place_in } else { OUTSIDE }
+    q.now = .Some(q.entry(n, place, x.manual_now))
+    if x.manual_now && x.after_row > 0 && x.after_row <= context.len() { q.resume_row = .Some(x.after_row - 1) }
+    for u in x.mine { if s.lib.songs.find(u) is .Some(k) { q.add([k]) } }
+    for i in x.tail {
+        let song = if i < context.len() { context[i] } else {
+            let j = i - context.len()
+            if j >= x.extra.len() { return false }
+            s.lib.songs.find(x.extra[j]) ?? return false
+        }
+        let e = q.entry(song, if i < context.len() { i } else { OUTSIDE }, false)
+        q.rest.push(e)
+    }
+    q.revision += 1
+    s.queue = move q
+    true
 }
 
 pub fn State.restore(mut s: State, x: Saved) {
@@ -132,10 +175,12 @@ pub fn State.restore(mut s: State, x: Saved) {
     s.queue.shuffle = x.shuffle
     s.queue.repeat = match x.repeat { 1 => .All, 2 => .One, _ => .Off }
     if context.len() == x.context.len() && !x.now.is_empty() && s.lib.songs.find(x.now) is .Some(n) {
-        s.queue.start(x.from, x.from_name, if context.is_empty() { [n] } else { context }, .Some(x.place_in))
-        if s.queue.now is .Some(e) { if e.song != n { s.queue.now = .Some(Entry { song: n, mine: true, ..e }) } }
-        s.queue.past = []
-        for u in x.mine { if s.lib.songs.find(u) is .Some(k) { s.queue.add([k]) } }
+        if !s.restore_queue(x, context, n) {
+            s.queue.start(x.from, x.from_name, if context.is_empty() { [n] } else { context }, .Some(x.place_in))
+            if s.queue.now is .Some(e) { if e.song != n { s.queue.now = .Some(Entry { song: n, mine: true, place: OUTSIDE, ..e }) } }
+            s.queue.past = []
+            for u in x.mine { if s.lib.songs.find(u) is .Some(k) { s.queue.add([k]) } }
+        }
         s.play = Play { song: .Some(n), at_ms: x.at_ms }
     }
     s.place = match x.place { "home" => .Home, "search" => .Home, "settings" => .Home, "customize" => .Home, u if u == BOOKMARKS => .Home, "equalizer" => .Home, u => .List(u.clone()) }
@@ -181,11 +226,20 @@ pub fn State.recall(mut s: State, k: Kept) {
 pub fn State.stand(mut s: State, x: Standing) {
     let n = s.lib.songs.find(x.uri) ?? return
     s.volume = std.f32.clamp(x.volume.to_f32(), 0.0, 1.0)
-    if s.queue.now is .Some(e) && e.song != n {
-        if x.from == s.queue.from && x.place_in < s.queue.context.len() && s.queue.context[x.place_in] == n {
-            let mine = s.queue.mine.clone()
+    if s.queue.now is .Some(e) && (e.song != n || x.exact && (e.place != x.place_in || e.mine != x.manual)) {
+        if x.from != s.queue.from { return }
+        // Keep the remaining order if the lightweight checkpoint is newer
+        // than the last full save. Do not guess between duplicate rows.
+        if x.exact && x.manual {
+            let i = s.queue.mine.find_index({ item => item.song == n }) ?? return
+            let key = s.queue.mine[i].key
+            let _ = s.queue.jump(key)
+        } else if s.queue.rest.find_index({ item => item.song == n && item.place == x.place_in }) is .Some(i) {
+            let key = s.queue.rest[i].key
+            if x.exact { s.queue.clear() }
+            let _ = s.queue.jump(key)
+        } else if !x.exact && x.place_in < s.queue.context.len() && s.queue.context[x.place_in] == n {
             s.queue.start(s.queue.from.clone(), s.queue.from_name.clone(), s.queue.context.clone(), .Some(x.place_in))
-            s.queue.mine = mine
             s.queue.past = []
         } else { return }
     }

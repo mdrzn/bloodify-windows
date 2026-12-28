@@ -22,12 +22,18 @@ pub struct Queue {
     pub repeat: Repeat = .Off
     pub key: u64 = 1
     pub seed: u64 = 1
+    /// Incremented on moves and removals too, even if the queue length stays the same.
+    pub revision: u64 = 0
+    /// Restored position in the source list while a manual selection is playing.
+    pub resume_row: Option<u64> = .None
 }
 
 /// Songs kept to go back to.
 const PAST: u64 = 200
+// A track can belong to a prior list or have been queued on its own.
+const OUTSIDE: u64 = 4294967295
 
-priv fn Queue.entry(mut q: Queue, song: u32, place: u64, mine: bool) -> Entry {
+fn Queue.entry(mut q: Queue, song: u32, place: u64, mine: bool) -> Entry {
     q.key += 1
     Entry { key: q.key, song, place, mine }
 }
@@ -55,6 +61,11 @@ priv fn Queue.mix(mut q: Queue, mut xs: Vec<Entry>) {
 pub fn Queue.start(mut q: Queue, from: str, name: str, songs: Vec<u32>, at: Option<u64>) {
     if songs.is_empty() { return }
     q.leave()
+    if q.from != from || q.context != songs {
+        for e in mut q.past { e.place = OUTSIDE }
+        for e in mut q.mine { e.place = OUTSIDE }
+    }
+    q.resume_row = .None
     q.from = from.clone()
     q.from_name = name.clone()
     q.context = songs.clone()
@@ -68,7 +79,8 @@ pub fn Queue.list_name(q: Queue) -> str { if q.from.contains(":") { q.from_name.
 
 /// Lines up the context after the song playing now.
 priv fn Queue.deal(mut q: Queue) {
-    let at: Option<u64> = if q.now is .Some(e) && !e.mine { .Some(e.place) } else { q.last_place() }
+    q.revision += 1
+    let at = q.anchor()
     let next: Vec<Entry> = []
     for i in 0..q.context.len() {
         let song = q.context[i]
@@ -81,16 +93,23 @@ priv fn Queue.deal(mut q: Queue) {
     q.rest = next
 }
 
-priv fn Queue.last_place(q: Queue) -> Option<u64> {
+fn Queue.anchor(q: Queue) -> Option<u64> {
+    if q.now is .Some(e) && !e.mine {
+        return if e.place < q.context.len() && q.context[e.place] == e.song { .Some(e.place) } else { .None }
+    }
     let i = q.past.len()
     while i > 0 {
         i -= 1
-        if !q.past[i].mine { return .Some(q.past[i].place) }
+        let e = q.past[i]
+        if !e.mine {
+            return if e.place < q.context.len() && q.context[e.place] == e.song { .Some(e.place) } else { .None }
+        }
     }
-    .None
+    q.resume_row
 }
 
 priv fn Queue.leave(mut q: Queue) {
+    q.revision += 1
     if q.now is .Some(e) {
         if q.past.len() >= PAST { let _ = q.past.remove(0) ?? e }
         q.past.push(e)
@@ -121,6 +140,7 @@ pub fn Queue.next(mut q: Queue, asked: bool) -> Option<Entry> {
 
 /// The whole list once more.
 priv fn Queue.again(mut q: Queue) {
+    q.revision += 1
     let next: Vec<Entry> = []
     for i in 0..q.context.len() {
         let song = q.context[i]
@@ -142,6 +162,7 @@ pub fn Queue.look_ahead(mut q: Queue) {
 /// Goes back to the song before; `.None` when there is none.
 pub fn Queue.back(mut q: Queue) -> Option<Entry> {
     let e = (try q.past.pop()).ok() ?? return .None
+    q.revision += 1
     if q.now is .Some(n) { if n.mine { q.mine.insert(0, n) ?? {} } else { q.rest.insert(0, n) ?? {} } }
     q.now = .Some(e)
     .Some(e)
@@ -171,19 +192,22 @@ pub fn Queue.jump(mut q: Queue, key: u64) -> Option<Entry> {
 }
 
 pub fn Queue.play_next(mut q: Queue, songs: Vec<u32>) {
-    let made = [q.entry(s, 0, true) for s in songs]
+    q.revision += 1
+    let made = [q.entry(s, OUTSIDE, true) for s in songs]
     made.append_copy(q.mine)
     q.mine = made
 }
 
 pub fn Queue.add(mut q: Queue, songs: Vec<u32>) {
+    q.revision += 1
     for s in songs {
-        let e = q.entry(s, 0, true)
+        let e = q.entry(s, OUTSIDE, true)
         q.mine.push(e)
     }
 }
 
 pub fn Queue.remove(mut q: Queue, keys: Vec<u64>) {
+    q.revision += 1
     q.mine.retain { e => !keys.contains(e.key) }
     q.rest.retain { e => !keys.contains(e.key) }
 }
@@ -220,13 +244,14 @@ pub fn Queue.set_shuffle(mut q: Queue, on: bool) {
     q.deal()
 }
 
-pub fn Queue.clear(mut q: Queue) { q.mine = [] }
+pub fn Queue.clear(mut q: Queue) { q.mine = []; q.revision += 1 }
 
 /// Songs in line.
 pub fn Queue.len(q: Queue) -> u64 { q.mine.len() + q.rest.len() }
 
 /// More rows of the list that plays, which came in parts.
 pub fn Queue.lengthen(mut q: Queue, songs: Vec<u32>) {
+    q.revision += 1
     for song in songs {
         let place = q.context.len()
         q.context.push(song)
