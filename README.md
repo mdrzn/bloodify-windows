@@ -32,6 +32,32 @@ The built-in player includes a ten-band equalizer, lyrics when available, and fo
 
 *These screenshots were rendered by the Windows build with Bloodify’s fictional library.*
 
+## Playback changes in the source build
+
+The download above is Preview 3. Build the current branch to try the changes below. The new options in **Settings → Customize** start off.
+
+### Pick an audio device
+
+In **Settings → Audio output**, choose a device for Bloodify’s built-in player. You can keep a meeting on your speakers and listen to music on a headset. Bloodify remembers your choice between launches. **Windows default** follows the system again. If a selected device goes away, playback pauses. Reconnect it or choose another output, then press Play. Soloist manages its own audio.
+
+### Work with a long queue
+
+Bloodify now saves the playing track and the order of the remaining entries, including manual moves and repeated songs. Turn on **Queue tools** and press **Q** to search the queue by title, artist or album. The total duration follows your search.
+
+- **Remove repeats** keeps the first occurrence of each upcoming track. Clear the search first to see the action. Your playlists stay unchanged.
+- **Undo** restores the last queue edit while the same track is playing.
+- **History** lists up to 200 previous entries in this session. Play a track from there to hear it again before the rest of the queue.
+
+![The Up next panel with queue search and duplicate removal](docs/windows-queue.png)
+
+### Control playback outside the app
+
+Turn on **Windows media controls** to use the system media panel while Bloodify is minimized. Windows receives the track title, artist, album, available artwork and playback position. These details can appear on the lock screen. Windows chooses which player receives media keys. The system panel can request a seek where supported.
+
+### Find a track or jump to a time
+
+**Ctrl+K** now ranks all loaded titles, including exact matches late in the library. You can also type **Audio output** or **Customize** to open the corresponding setting. Turn on **Extended search** to combine words from an artist, title and album. Enter a time such as `1:35` or `1:02:03` and press Enter to jump within the current track.
+
 ## Customization
 
 Click **Settings** above Home, then choose **Customize**. A collapsed sidebar shows the gear alone. **Ctrl+,** opens Settings from the keyboard. New options start off. Upgrading keeps the settings you already chose. **Reset to defaults** restores the original player and keeps your local bookmarks and lyric timings.
@@ -122,6 +148,13 @@ $env:BLOOD_CC = 'C:\Program Files\LLVM\bin\clang.exe'
 ```
 
 The build reads the dependency revisions from `package.lock`. Use `-Offline` once they are cached. Run `.\windows\measure.ps1` for the startup measurements. The [audio](sound/README.md) and [Windows service](librespot/win/README.md) checks have separate instructions.
+
+For a Windows transport check, run `.\windows\test-transport.ps1`. It registers a temporary session on a hidden test window and sends commands to its callbacks. To exercise playback for an hour, run the commands below from the repository root with Python 3 installed. The test creates a temporary profile with four silent WAV files, cycles through them using a simulated output, and checks transition counts, history and the saved queue.
+
+```powershell
+blood build --release bloodify.fake.main -o out\DisplayTest.exe
+python windows\test-playback.py out\DisplayTest.exe --seconds 3600
+```
 
 ## Credits and support
 

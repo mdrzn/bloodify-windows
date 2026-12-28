@@ -24,10 +24,10 @@ fn draw_queue_tools(mut v: ui.View<Msg>, s: State) {
             let n = s.line_view.count
             let time = s.line_view.seconds
             let duration = if time >= 60 { length(time * 1000) } else { clock(time * 1000) }
-            let label = if n == 0 { if s.line_view.filtered { "No matches" } else if history { "No recent tracks" } else { "Queue empty" } } else if s.right_w() < 370.0 && s.line_view.undo is .Some(_) && s.line_view.duplicates > 0 { songs(n) } else if history && !s.line_view.filtered { "This session · ${songs(n)}" } else { "${songs(n)} · $duration" }
+            let label = if n == 0 { if s.line_view.filtered { "No matches" } else if history { "No recent tracks" } else { "Queue empty" } } else if s.right_w() < 390.0 && s.line_view.undo is .Some(_) && s.line_view.duplicates > 0 { songs(n) } else if history && !s.line_view.filtered { "This session · ${songs(n)}" } else { "${songs(n)} · $duration" }
             line(mut v, "summary", label, .Fill, type_of(13.5, MEDIUM, DIM))
             if !history && s.line_view.undo is .Some(_) {
-                words_button(mut v, "undo", "Undo", type_of(14.0, HALF, s.skin().bright), .QueueUndo)
+                pill_small(mut v, "undo", "Undo", .QueueUndo)
             }
             if !s.queue_subset() && s.line_view.duplicates > 0 {
                 words_button(mut v, "dedupe", "Remove repeats", type_of(13.5, HALF, s.skin().bright), .QueueDedupe)

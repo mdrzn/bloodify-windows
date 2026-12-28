@@ -16,6 +16,10 @@ Ctrl+arrows     Previous / next or change volume
 E / L / Q       Equalizer, lyrics or queue
 V / N / F11     Visualizer, switch visual, full screen
 
+Settings > Audio output lets you pick a device for the built-in player.
+Windows default follows the system. If a selected device goes away, playback
+pauses. Reconnect it or choose another output and press Play.
+
 Click Settings above Home or press Ctrl+, then choose Customize.
 The collapsed sidebar shows the gear alone. All extras start off.
 Choose a theme, enter an accent color or turn on the waveform seek bar.
@@ -25,6 +29,13 @@ track in this session restores its measured levels. Soloist has no levels.
 Click the time on the right of the waveform to see how much time is left.
 Use Waveform contrast to bring out quiet passages.
 Reset to defaults keeps bookmarks and lyric offsets.
+
+The Queue tools option adds search, session history, repeat removal and Undo to Q.
+The queue order is saved automatically. History ends when you quit.
+The Windows media controls option lets the system show track details and cover art,
+including on the lock screen. Windows decides which player gets media keys.
+Extended search lets Ctrl+K match artist and album names. Type a time such
+as 1:35 and press Enter to jump to that point in the current track.
 
 With the matching options enabled
 B               Set loop start, set end, clear loop

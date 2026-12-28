@@ -45,7 +45,9 @@ The Windows build keeps the original `sound.Mac` service name so the same Blood 
 WASAPI renders in shared mode and follows the Windows multimedia default until you choose
 a device under Settings → Audio output. Bloodify keeps the endpoint ID in the local profile.
 If the chosen device goes away, playback pauses. Reconnect it or select another output, then press Play.
-Windows keeps its own default for other apps. The same ring, fades and elapsed-frame
+Windows keeps its own default for other apps.
+
+The same ring, fades and elapsed-frame
 accounting drive the Windows output, the Mac output and the in-memory tests.
 
 Media Foundation decodes local WAV, MP3, AAC, ALAC and FLAC files. Mono and stereo integer PCM AIFF files
@@ -57,7 +59,8 @@ The equalizer works on audio sent through Bloodify's speaker. Spotify Soloist ke
 Windows. Process loopback does not provide the exclusive routing the Mac tap uses, so live taps are unavailable.
 
 On a Windows machine with an output device, these PowerShell commands run an optional smoke test from the
-repository root. It opens the default endpoint twice and sends only silent samples.
+repository root. It checks the default and pinned routes with silent samples, simulates a missing device,
+and checks that the withheld frames play after the user selects the default again.
 
 ```powershell
 $check = Join-Path $env:TEMP "bloodify-speaker-$PID.exe"
