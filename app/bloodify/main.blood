@@ -69,7 +69,9 @@ struct Lines {
     busy: bool = false
     /// What Now Playing shows: the playing and whether it runs.
     shown: (u64, bool, u32)
+    system_media: bool = false
     shown_uri: str = ""
+    shown_cover: str = ""
     shown_at: i64 = 0
     shown_since: u64 = 0
     /// Much came in, and what it was made from is free again.
@@ -299,6 +301,7 @@ priv fn window_loop(
         loop {
             let what = MacWindow.next(mut value)
             if what == 0 { break }
+            if what == 45 { q.push(.MediaUnavailable); continue }
             if what == 43 || what == 44 { q.push(.EndAfter(what == 43)) } else if what == 41 { q.push(.Mini) } else if what == 42 { q.push(.Fullscreen) } else if what == 40 {
                 let b: [u8; 4096] = [0; 4096]
                 let k = MacWindow.path(mut b)
@@ -365,6 +368,9 @@ priv fn window_loop(
             match move p {
                 .Missing(w) => look.covers.missing(w)
                 .Here(x) => {
+                    if std.os.target_os() == 2 && l.system_media && s.mods.system_media && x.want.side == 416 && x.want.url == song_cover && l.shown_cover == song_cover && !mode.quiet {
+                        MacWindow.art(x.pixels, x.side)
+                    }
                     if std.os.target_os() != 2 && x.want.big() && x.want.url == song_cover && !mode.quiet {
                         MacWindow.art(x.pixels, x.side)
                         l.shown = (0, true, 0)
@@ -436,7 +442,7 @@ priv fn window_loop(
             // Whoever began last plays: Bloodify inside Pi Roam pauses, and we do when it begins.
             if std.os.target_os() != 2 && l.busy && !mode.quiet { MacWindow.playing() }
         }
-        if !mode.quiet { l.tell_mac(s, chores, t) }
+        if !mode.quiet { l.tell_mac(s, song_cover, chores, t) }
         if std.os.target_os() == 2 && !mode.quiet {
             let mode_: i32 = if !s.mods.sleep_end || s.playing == 0 { 0 } else if s.play.end_here { 2 } else { 1 }
             if mode_ != timer_state { timer_state = mode_; MacWindow.end_timer(mode_) }
@@ -478,6 +484,9 @@ priv fn window_loop(
                 if base.0 != 0 {
                     let sec = (std.sys.Clock.now() - base.0).to_f64() / 1e9
                     std.sys.Stdio.eprintln("of one core: ${((MacWindow.cpu() - base.1) / sec * 100.0).to_f32()} %, ${((turns - base.2).to_f64() / sec).to_f32()} turns a second")
+                }
+                if s.mods.queue_tools && s.right is .Queue {
+                    std.sys.Stdio.eprintln("queue: ${s.queue.len()} upcoming, ${s.line_view.count} displayed, ${s.line_view.duplicates} repeats, filtered=${s.line_view.filtered}, history=${s.line_view.history}")
                 }
                 for x in s.toasts { std.sys.Stdio.eprintln("says: ${x.text}") }
                 break
@@ -576,15 +585,26 @@ pub fn State.look_settings(s: State) -> Vec<shader.Setting> {
 }
 
 /// Now Playing.
-priv fn Lines.tell_mac(mut l: Lines, s: State, chores: std.sync.Channel<Chore>, t: u64) needs { MacWindow } {
+priv fn Lines.tell_mac(mut l: Lines, s: State, cover: str, chores: std.sync.Channel<Chore>, t: u64) needs { MacWindow } {
     let is: (u64, bool, u32) = if s.play.song is .Some(n) { (s.playing + 1, s.play.on, n) } else { (0, false, 0) }
     let at = s.play.at_ms.to_i64()
     // Told anew when the song, or its running, or its place changed by itself.
     let ought = l.shown_at + (if s.play.on { ((t - l.shown_since) / 1_000_000).to_i64() } else { 0 })
     let jumped = (at - ought).abs() > 1500
-    if is == l.shown && !jumped { return }
+    let changed = std.os.target_os() == 2 && s.mods.system_media != l.system_media
+    if changed {
+        l.system_media = s.mods.system_media
+        MacWindow.system_media(if l.system_media { 1 } else { 0 })
+    }
+    if std.os.target_os() == 2 && l.system_media {
+        if changed || cover != l.shown_cover {
+            MacWindow.art([], 0)
+            if !cover.is_empty() { let _ = chores.try_send(.Paint(Want { url: cover.clone(), side: 416 })) }
+            l.shown_cover = cover.clone()
+        } else if is == l.shown && !jumped { return }
+    } else if is == l.shown && !jumped && !changed { return }
     if s.song_now() is .Some(x) {
-        if l.shown_uri != x.uri && !x.cover.is_empty() { let _ = chores.try_send(.Paint(Want { url: x.cover.clone(), side: 416 })) }
+        if std.os.target_os() != 2 && l.shown_uri != x.uri && !x.cover.is_empty() { let _ = chores.try_send(.Paint(Want { url: x.cover.clone(), side: 416 })) }
         l.shown_uri = x.uri.clone()
         MacWindow.now(x.name, x.by, x.album, x.ms.to_f64() / 1000.0, at.to_f64() / 1000.0, if s.play.on { 1 } else { 2 })
     } else { MacWindow.now("", "", "", 0.0, 0.0, 0) }

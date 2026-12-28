@@ -27,6 +27,7 @@ pub enum Spot {
 
 pub enum Msg {
     Custom(Feature)
+    MediaUnavailable
     QueuePage(bool)
     QueueFind(str)
     QueueUndo

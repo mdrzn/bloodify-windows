@@ -106,6 +106,9 @@ fn draw_customize(mut v: ui.View<Msg>, look: Look, s: State) {
             option_row(mut v, s, "contrast", "Waveform contrast", "Make quiet passages easier to spot.", s.mods.wave_contrast, .WaveContrast)
             option_row(mut v, s, "remaining", "Time remaining", "Click the time on the right to switch back and forth.", s.mods.wave_remaining, .WaveRemaining)
         }
+        if std.os.target_os() == 2 {
+            option_row(mut v, s, "media", "Windows media controls", "Show track details in Windows, including on the lock screen.", s.mods.system_media, .SystemMedia)
+        }
         option_row(mut v, s, "queue", "Queue tools", "Press Q for search, recent tracks and duplicate removal.", s.mods.queue_tools, .QueueTools)
         option_row(mut v, s, "loop", "A–B loop", "Press B for start, end and clear.", s.mods.loop_ab, .LoopAB)
         option_row(mut v, s, "sleep", "End-of-track timer", "Set it from the tray or the playing track.", s.mods.sleep_end, .SleepEnd)

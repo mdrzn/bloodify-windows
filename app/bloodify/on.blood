@@ -40,6 +40,10 @@ priv fn State.happen(mut s: State, move m: Msg, mut cmds: ui.Cmds<Msg>) {
     }
     match move m {
         .Nothing | .Tick | .HoverTime(_) => {}
+        .MediaUnavailable => {
+            s.mods.system_media = false
+            s.say("Windows media controls could not start", .Grave, mut cmds)
+        }
         .QueuePage(history) => if s.mods.queue_tools {
             s.line_view.history = history
             s.line_view.ready = false

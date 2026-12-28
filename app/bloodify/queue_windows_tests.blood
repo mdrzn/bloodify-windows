@@ -207,3 +207,24 @@ test "queue tools upgrade disabled and can be reset" {
     on(mut restored, .Custom(.Reset), mut ui.Cmds.new<Msg>())
     assert !restored.mods.queue_tools
 }
+
+test "system transport is opt in and failure leaves the ordinary player working" {
+    let c = std.json.decode<Custom>("{\"wave\":true}")?
+    assert !c.system_media
+    let s = queue_state()
+    assert !s.mods.system_media
+    s.customize(.SystemMedia)
+    let restored = saved_roundtrip(s)
+    assert restored.mods.system_media
+    on(mut restored, .MediaUnavailable, mut ui.Cmds.new<Msg>())
+    assert !restored.mods.system_media && restored.toasts.len() == 1
+    s.customize(.Reset)
+    assert !s.mods.system_media
+    assert said(2, 0.0, s) is .Next && said(3, 0.0, s) is .Previous
+    s.play.on = true
+    assert said(4, 0.0, s) is .Nothing && said(5, 0.0, s) is .Toggle
+    s.play.on = false
+    assert said(4, 0.0, s) is .Toggle && said(5, 0.0, s) is .Nothing
+    on(mut s, said(6, 1.0, s), mut ui.Cmds.new<Msg>())
+    assert s.play.at_ms == 1000
+}

@@ -9,6 +9,7 @@ pub struct Custom {
     pub wave_ahead: bool = false
     pub wave_contrast: bool = false
     pub wave_remaining: bool = false
+    pub system_media: bool = false
     pub queue_tools: bool = false
     pub wave: bool = false
     pub loop_ab: bool = false
@@ -25,13 +26,14 @@ pub struct Custom {
 }
 
 @derive(Copy, Eq)
-pub enum Feature { QueueTools, Wave, SolidWave, WaveAhead, WaveContrast, WaveRemaining, LoopAB, SleepEnd, SyncWords, Bookmarks, CheckAdd, CopyMany, Compact, Poster, ArtColor, PlainTitles, HideArt, Reset }
+pub enum Feature { SystemMedia, QueueTools, Wave, SolidWave, WaveAhead, WaveContrast, WaveRemaining, LoopAB, SleepEnd, SyncWords, Bookmarks, CheckAdd, CopyMany, Compact, Poster, ArtColor, PlainTitles, HideArt, Reset }
 
 @derive(std.Json)
 pub struct Timing { pub uri: str, pub ms: i64 }
 
 pub fn State.customize(mut s: State, f: Feature) {
     match f {
+        .SystemMedia => s.mods.system_media = !s.mods.system_media
         .QueueTools => { s.mods.queue_tools = !s.mods.queue_tools; s.right_scroll = 0.0 }
         .Wave => s.mods.wave = !s.mods.wave
         .SolidWave => s.mods.solid_wave = !s.mods.solid_wave

@@ -18,9 +18,9 @@ Package {
     ffi: Ffi {
         symbols: ["bl_*"]
         windows: Link {
-            c_sources: ["win/desktop.c"]
+            c_sources: ["win/desktop.c", "win/media.c"]
             c_flags: ["-std=c17", "-DCOBJMACROS", "-DUNICODE", "-D_UNICODE", "-O2", "-Wall", "-Wextra"]
-            libs: ["user32", "shell32", "ole32", "uuid", "comctl32", "dwmapi", "gdi32"]
+            libs: ["user32", "shell32", "ole32", "uuid", "comctl32", "dwmapi", "gdi32", "runtimeobject", "shcore", "shlwapi"]
         }
         macos: Link {
             c_sources: ["mac/bloodify.m"]

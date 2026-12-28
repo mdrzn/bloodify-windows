@@ -32,6 +32,7 @@ pub extern service MacWindow {
     fn awake() = "bl_awake"
     fn next(mut value: f64) -> i32 = "bl_next"
     fn path(mut out: [u8]) -> u64 = "bl_path"
+    fn system_media(on: i32) = "bl_system_media"
     fn now(name: [u8], by: [u8], album: [u8], length: f64, at: f64, state: i32) = "bl_now"
     fn art(rgba: [u8], side: u32) = "bl_art"
     fn lights(on: i32) = "bl_lights"

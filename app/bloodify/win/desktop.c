@@ -14,6 +14,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <wchar.h>
+#include "media.h"
 
 extern uint64_t blood_ui_post_event(uint64_t, uint64_t, uint64_t, int64_t, int64_t);
 static _Atomic uint64_t handle;
@@ -31,6 +32,7 @@ static UINT_PTR sleepTimer;
 static ULONGLONG sleepUntil;
 static int endTimer;
 static int actions[64];
+static double values[64];
 static unsigned head, tail;
 
 enum { TRAY = WM_APP + 84, SHOW = WM_APP + 85, TIMER = 9341 };
@@ -53,13 +55,18 @@ void bl_wake(void) {
 }
 void bl_awake(void) { atomic_store(&pending,0); }
 int32_t bl_visible(void) { return atomic_load(&visible); }
-static void post(int action) {
-    if (tail-head < 64) actions[tail++ % 64] = action;
+static void post_value(int action, double value) {
+    if (tail-head < 64) {
+        values[tail % 64] = value;
+        actions[tail++ % 64] = action;
+    }
     bl_wake();
 }
+static void post(int action) { post_value(action, 0); }
 int32_t bl_next(double *v) {
     *v=0;
     if (head == tail) return 0;
+    *v=values[head % 64];
     return actions[head++ % 64];
 }
 static void show(void) {
@@ -129,6 +136,7 @@ static void menu(void) {
     else if (c) { if (c==41) show(); post((int)c); }
 }
 static void cleanup(void) {
+    media_close();
     timer(0);
     if (inTray) Shell_NotifyIconW(NIM_DELETE,&tray);
     inTray=0;
@@ -257,6 +265,12 @@ static LRESULT CALLBACK hook(HWND h,UINT msg,WPARAM wp,LPARAM lp,UINT_PTR id,DWO
         }
         if (wp==VK_F11) { if (!(lp&(1L<<30))) post(42); return 0; }
         break;
+    case BLOODIFY_TRANSPORT: {
+        double seconds = 0;
+        int action = media_command(wp, lp, &seconds);
+        if (action) post_value(action, seconds);
+        return 0;
+    }
     case WM_APPCOMMAND:
         switch (GET_APPCOMMAND_LPARAM(lp)) {
             case APPCOMMAND_MEDIA_PLAY_PAUSE:post(1);return TRUE;
@@ -336,9 +350,14 @@ void bl_size(double *w,double *h) {
     // Runner.on_change owns the size, including fractional DPI and UI zoom.
     *w=0; *h=0;
 }
+void bl_system_media(int32_t on) {
+    if (!on) media_close();
+    else if (FAILED(media_open(window))) post(45);
+}
 void bl_now(const uint8_t *name,uint64_t nn,const uint8_t *by,uint64_t bn,const uint8_t *album,uint64_t an,double length,double at,int32_t state) {
-    (void)album;(void)an;(void)length;(void)at;
-    WCHAR *n=wide(name,nn), *b=wide(by,bn);
+    WCHAR *n=wide(name,nn), *b=wide(by,bn), *a=wide(album,an);
+    media_track(n,b,a,length,at,state);
+    free(a);
     playing=state==1;
     if (n) swprintf_s(tray.szTip,128,L"%.53ls  ·  %.50ls%s",n,b?b:L"",playing?L"":L" (paused)");
     else wcscpy_s(tray.szTip,128,L"Bloodify");
