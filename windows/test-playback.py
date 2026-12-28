@@ -1,0 +1,52 @@
+"""Offline Windows playback soak test. Pass a release build of bloodify.fake.main."""
+import argparse
+import json
+import os
+from pathlib import Path
+import re
+import subprocess
+import tempfile
+import wave
+
+
+def run(binary: Path, seconds: int) -> None:
+    env = os.environ.copy()
+    for key in ("FAKE_KEY", "FAKE_PORT", "LOUD", "FROM", "BIG"):
+        env.pop(key, None)
+    env.update(BLOODIFY_BENCH_WINDOW="1", HIDDEN="1")
+    with tempfile.TemporaryDirectory(prefix="bloodify-silence-") as root:
+        media = Path(root) / "media"
+        media.mkdir()
+        for index in range(4):
+            with wave.open(str(media / f"Signal {index}.wav"), "wb") as track:
+                track.setparams((2, 2, 44100, 0, "NONE", "NONE"))
+                track.writeframes(bytes(44100 * 4 * 3))
+        state = Path(root) / "state.json"
+        state.write_text(json.dumps({"folders": [str(media)]}), encoding="utf-8")
+        args = [str(binary), root, "local-soak", str(seconds * 1000)]
+        log = Path(root) / "player.log"
+        with log.open("wb") as stream:
+            result = subprocess.run(args, cwd=binary.parent, env=env, stderr=stream, timeout=seconds + 30)
+        report = log.read_text(encoding="utf-8", errors="replace")
+        print(report, end="")
+        result.check_returncode()
+        points = re.findall(r"playback ms=(\d+) transitions=(\d+) failures=(\d+) history=(\d+) memory=(\d+)MB", report)
+        if not points or "on true" not in report:
+            raise RuntimeError("The silent transport did not stay active")
+        elapsed, count, failures, history, memory = map(int, points[-1])
+        if elapsed < seconds * 1000 or count < (seconds - 3) * .30 or failures or history != min(200, count):
+            raise RuntimeError("Unexpected transition count, playback failure or unbounded history")
+        saved = json.loads(state.read_text(encoding="utf-8"))
+        if not saved.get("exact_queue") or len(saved["context"]) != 4:
+            raise RuntimeError("Local queue did not survive shutdown")
+        print(f"PASS {count} transitions over {elapsed/1000:.2f}s, {memory} MB at shutdown")
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("binary", type=Path)
+    parser.add_argument("--seconds", type=int, default=30)
+    opts = parser.parse_args()
+    if not 15 <= opts.seconds <= 86400:
+        parser.error("Choose between 15 seconds and 24 hours")
+    run(opts.binary.resolve(strict=True), opts.seconds)

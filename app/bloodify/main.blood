@@ -185,6 +185,9 @@ priv fn window_loop(
     let ticked = false
     let zoomed: f32 = 1.0
     let followed = false
+    let handoffs = 0u64
+    let failures = 0u64
+    let sample_at = 60_000u64
     let base: (u64, f64, u64) = (0, 0.0, 0)
     loop {
         // What is drawn in one round is shown at the start of the next: AppKit goes on after both.
@@ -331,6 +334,10 @@ priv fn window_loop(
         let _ = told.drain(mut ts)
         for x in ts {
             if x is .Primed && s.went[1] == 0 { s.went[1] = (t - began) / 1_000_000 }
+            if mode.quiet {
+                if x is .Followed(k) && s.ready is .Some((ticket, _)) && ticket == k { handoffs += 1 }
+                if x is .Failed { .. } { failures += 1 }
+            }
             s.told(x, mut cmds)
             changed = true
         }
@@ -482,6 +489,11 @@ priv fn window_loop(
                 std.sys.Stdio.eprintln("library ${(std.sys.Clock.now() - began) / 1_000_000} ms")
             }
             if mode.from_ms > 0 && base.0 == 0 && (std.sys.Clock.now() - began) / 1_000_000 > mode.from_ms { base = (std.sys.Clock.now(), MacWindow.cpu(), turns) }
+            let elapsed = (std.sys.Clock.now() - began) / 1_000_000
+            if s.mods.queue_tools && (elapsed >= sample_at || (mode.until_ms > 0 && elapsed > mode.until_ms)) {
+                std.sys.Stdio.eprintln("playback ms=$elapsed transitions=$handoffs failures=$failures history=${s.queue.past.len()} memory=${MacWindow.memory().to_u64()}MB")
+                sample_at += 60_000
+            }
             if mode.until_ms > 0 && (std.sys.Clock.now() - began) / 1_000_000 > mode.until_ms {
                 let _ = r.with_window(ui.app.MAIN) { mut w => if !mode.shot.is_empty() { let _ = w.screenshot(mode.shot) } }
                 let f = frame.with { mut f => f }
