@@ -1,6 +1,6 @@
 # Bloodify for Windows
 
-[**Download the Windows x64 preview (3.37 MiB)**](https://github.com/mdrzn/bloodify-windows/releases/download/v0.1.0-preview.2/Bloodify-Windows-0.1.0-preview.2-x64.zip) · [Release notes and checksum](https://github.com/mdrzn/bloodify-windows/releases/tag/v0.1.0-preview.2) · [Original Mac app](https://github.com/awesamarth/bloodify)
+[**Download the Windows x64 preview (3.37 MiB)**](https://github.com/mdrzn/bloodify-windows/releases/download/v0.1.0-preview.3/Bloodify-Windows-0.1.0-preview.3-x64.zip) · [Release notes and checksum](https://github.com/mdrzn/bloodify-windows/releases/tag/v0.1.0-preview.3) · [Original Mac app](https://github.com/awesamarth/bloodify)
 
 This is an independent Windows port of [Samarth’s Bloodify](https://github.com/awesamarth/bloodify/tree/6ea7aed1316502c939a04c16e67d385d08872a8b), a Spotify player written in [Blood](https://github.com/anomalyco/blood). The interface runs on Direct3D 12 and DirectWrite. Audio goes to your Windows output device through WASAPI.
 
@@ -34,7 +34,7 @@ The built-in player includes a ten-band equalizer, lyrics when available, and fo
 
 ## Customization
 
-Click **Settings** above Home, then choose **Customize**. A collapsed sidebar shows the gear alone. **Ctrl+,** opens Settings from the keyboard. All optional features start off, including when you upgrade from Preview 1. **Reset to defaults** restores the original player and keeps your local bookmarks and lyric timings.
+Click **Settings** above Home, then choose **Customize**. A collapsed sidebar shows the gear alone. **Ctrl+,** opens Settings from the keyboard. New options start off. Upgrading keeps the settings you already chose. **Reset to defaults** restores the original player and keeps your local bookmarks and lyric timings.
 
 ![Windows customization page with the Mocha theme](docs/windows-customize.png)
 
@@ -46,8 +46,6 @@ Click **Settings** above Home, then choose **Customize**. A collapsed sidebar sh
 - **A–B loop** uses **B** three times to set the start, set the end and clear the loop. Leave at least half a second between the points. Seeking outside the loop clears it. You can also use **Ctrl+K**.
 - **End-of-track timer** adds **Stop after this track** to the tray timer, the command palette and the current track’s context menu. It overrides repeat. Choosing another track cancels the timer.
 - **Lyrics timing** adds 100 ms steps to synchronized lyrics. Positive values delay the text. Click the offset to reset it for this track. Timing also affects where a click on a line takes you.
-
-Read-ahead, contrast and the countdown are available in the source build. The Preview 2 download above includes the original waveform controls.
 
 ![Waveform with the playhead, hover time and countdown for a local stereo test file](docs/windows-wave.png)
 
@@ -95,13 +93,13 @@ These are native Windows features inspired by [Spotifast](https://spotifast.rock
 
 ## Measurements
 
-| Windows x64 preview 2 | Result |
+| Windows x64 preview 3 | Result |
 | --- | ---: |
 | Portable ZIP including fonts, notices and optional setup helper | 3.37 MiB |
-| Bloodify.exe | 6.38 MiB |
-| App startup to window initialization, median | 209 ms |
-| Fastest and slowest window initialization | 198–295 ms |
-| Working set at 2.2 seconds, median | 130.5 MiB |
+| Bloodify.exe | 6.40 MiB |
+| App startup to window initialization, median | 225.5 ms |
+| Fastest and slowest window initialization | 199–357 ms |
+| Working set at 2.2 seconds, median | 130 MiB |
 
 Measured on an Intel Core i7-14700 running Windows 11 x64. The [measurement script](windows/measure.ps1) runs Bloodify’s offline test entry point in release mode. It uses a hidden window initially sized to 1280 × 820 logical units, a fresh state folder for each process and a fictional library of 5,000 songs. The table covers [ten runs](windows/measurements.csv) after one warm-up.
 
