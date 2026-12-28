@@ -36,6 +36,11 @@ priv fn State.learn(mut s: State, move n: News, mut cmds: ui.Cmds<Msg>) {
             s.asks.push(.Folders(s.folders.clone()))
             s.who = .Out
             s.orders.push(.Stop)
+            s.playing = 0
+            s.ready = .None
+            s.halt = .None
+            s.words = .None
+            s.menu = .None
             s.play = Play {}
             s.queue = Queue {}
             s.line_view = QueueTools {}
@@ -197,6 +202,9 @@ pub fn State.told(mut s: State, t: Told, mut cmds: ui.Cmds<Msg>) {
             s.halt = .None
         }
         .Followed(k) => {
+            // Gapless transitions can cross a manual play or stop in the channel.
+            // A newer manual ticket already owns the transport in that case.
+            if s.playing == 0 || k <= s.playing { return }
             if s.play.end_here { s.finish_track(); return }
             // The next song has begun by itself. Should the queue have changed in that very moment, the right one is started.
             if k != s.playing && !(if s.ready is .Some((r, _)) { r == k } else { false }) { s.skip(false, mut cmds) } else if s.ready is .Some((ticket, _)) && ticket == k {
@@ -208,7 +216,7 @@ pub fn State.told(mut s: State, t: Told, mut cmds: ui.Cmds<Msg>) {
                 s.prepare()
             }
         }
-        .Ended(k) => if k == s.playing {
+        .Ended(k) => if k != 0 && k == s.playing {
             if s.play.end_here {
                 s.finish_track()
             } else if s.play.b is .Some(_) && s.play.a is .Some(a) && s.queue.now is .Some(e) {

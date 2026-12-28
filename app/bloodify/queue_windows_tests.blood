@@ -228,3 +228,70 @@ test "system transport is opt in and failure leaves the ordinary player working"
     on(mut s, said(6, 1.0, s), mut ui.Cmds.new<Msg>())
     assert s.play.at_ms == 1000
 }
+
+test "playing again after the last song opens a reel at zero" {
+    let s = queue_state()
+    let c = ui.Cmds.new<Msg>()
+    s.playing = 47
+    s.ticket = 47
+    s.play.on = true
+    s.play.at_ms = 1890
+    s.queue.rest = []
+    s.told(.Ended(47), mut c)
+    assert !s.play.on && s.playing == 0 && s.play.at_ms == 0
+    assert s.queue.now is .Some(e) && e.song == 1
+    s.orders = []
+    on(mut s, .Toggle, mut c)
+    assert s.playing > 47 && s.play.on
+    assert s.orders[0] is .Play { from_ms, .. } && from_ms == 0
+}
+
+test "next at the end retires the ticket before a late gapless event" {
+    let s = queue_state()
+    let c = ui.Cmds.new<Msg>()
+    s.ticket = 48
+    s.playing = 47
+    s.ready = .Some((48, 36))
+    s.queue.rest = []
+    on(mut s, .Next, mut c)
+    assert s.playing == 0 && s.ready is .None
+    s.orders = []
+    s.queue.add([5])
+    s.told(.Followed(48), mut c)
+    s.told(.Ended(47), mut c)
+    assert s.orders.is_empty() && s.play.song == .Some(1) && s.queue.mine.len() == 1
+}
+
+test "a stale transition cannot skip a newer manual selection" {
+    let s = queue_state()
+    let c = ui.Cmds.new<Msg>()
+    s.ticket = 48
+    s.playing = 47
+    on(mut s, .Next, mut c)
+    let selected = s.play.song
+    let ticket = s.playing
+    s.told(.Followed(48), mut c)
+    assert s.play.song == selected && s.playing == ticket
+}
+
+test "sign out releases queued metadata before any late events" {
+    let s = queue_state()
+    let c = ui.Cmds.new<Msg>()
+    s.playing = 51
+    s.ready = .Some((52, 4))
+    s.news(.SignedOut, mut c)
+    assert s.playing == 0 && s.ready is .None
+    s.orders = []
+    s.told(.Followed(52), mut c)
+    s.told(.Ended(51), mut c)
+    assert s.play.song is .None && s.orders.is_empty()
+}
+
+test "restarting at a saved position leaves earlier play orders intact" {
+    let s = queue_state()
+    s.orders.push(.Play { ticket: 4, uri: "file:old", from_ms: 99, paused: true })
+    let .Some(e) = s.queue.now else { assert false; return }
+    s.start_at(e, 500, mut ui.Cmds.new<Msg>())
+    assert s.orders[0] is .Play { from_ms, paused, .. } && from_ms == 99 && paused
+    assert s.orders[1] is .Play { from_ms, paused, .. } && from_ms == 500 && !paused
+}

@@ -657,9 +657,9 @@ fn State.start(mut s: State, e: Entry, mut cmds: ui.Cmds<Msg>) {
 fn State.skip(mut s: State, asked: bool, mut cmds: ui.Cmds<Msg>) {
     for _ in 0..s.queue.len() + s.queue.context.len() + 1 {
         let .Some(e) = s.queue.next(asked) else {
-            s.play.on = false
-            s.play.loading = false
-            s.orders.push(.Stop)
+            // Stop drops the reel. Retire its ticket so the next Play
+            // opens the last track from zero instead of resuming nothing.
+            s.finish_track()
             return
         }
         if s.lib.songs.get(e.song).blocked.is_empty() {
@@ -717,9 +717,11 @@ priv fn State.toggle(mut s: State, mut cmds: ui.Cmds<Msg>) {
 }
 
 fn State.start_at(mut s: State, e: Entry, at: u64, mut cmds: ui.Cmds<Msg>) {
+    let first = s.orders.len()
     s.start(e, mut cmds)
+    if first == s.orders.len() { return }
     s.play.at_ms = at
-    for i in 0..s.orders.len() { if s.orders[i] is .Play { ticket, uri, .. } { s.orders[i] = .Play { ticket, uri: uri.clone(), from_ms: at, paused: false } } }
+    for i in first..s.orders.len() { if s.orders[i] is .Play { ticket, uri, .. } { s.orders[i] = .Play { ticket, uri: uri.clone(), from_ms: at, paused: false } } }
 }
 
 /// The song from the last time and its place, while nobody has played anything yet.
