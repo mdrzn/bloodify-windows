@@ -404,3 +404,40 @@ test "recovery distinguishes jumping over manual entries from consuming them" {
         assert copy.play.at_ms == 514 && order_of_queue(copy) == order_of_queue(s)
     }
 }
+
+test "the saved order survives mixed edits across different library indices" (seed: u64) {
+    let rolls = Queue { seed: seed + 1 }
+    let s = queue_state()
+    for step in 0u64..120 {
+        let q = s.queue.len()
+        let n = rolls.dice(11).to_u32()
+        match rolls.dice(10) {
+            0 => s.queue.add([n,n])
+            1 => s.queue.play_next([n])
+            2 => { let _ = s.queue.next(true) }
+            3 => { let _ = s.queue.back() }
+            4 => s.queue.set_shuffle(!s.queue.shuffle)
+            5 => s.queue.start("list:2", "Second", [3,0,n,3,7,9], .Some(1))
+            6 => s.queue.lengthen([n])
+            _ => if q > 0 {
+                let all = s.queue.mine.clone()
+                all.append_copy(s.queue.rest)
+                let key = all[rolls.dice(q)].key
+                match rolls.dice(3) {
+                    0 => s.queue.remove([key])
+                    1 => s.queue.move_to([key], .Some(all[rolls.dice(q)].key))
+                    _ => { let _ = s.queue.jump(key) }
+                }
+            }
+        }
+        if step % 12 != 11 { continue }
+        let copy = saved_roundtrip(s)
+        assert order_of_queue(copy) == order_of_queue(s)
+        assert copy.queue.mine.len() == s.queue.mine.len()
+        assert copy.queue.from == s.queue.from && copy.queue.shuffle == s.queue.shuffle
+        let live = s.saved()
+        let reloaded = copy.saved()
+        assert reloaded.context == live.context && reloaded.tail == live.tail && reloaded.extra == live.extra
+        assert reloaded.manual_now == live.manual_now && reloaded.after_row == live.after_row
+    }
+}
