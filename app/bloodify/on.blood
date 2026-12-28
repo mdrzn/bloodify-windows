@@ -710,6 +710,7 @@ pub fn State.prepare(mut s: State) {
 
 priv fn State.toggle(mut s: State, mut cmds: ui.Cmds<Msg>) {
     if s.play.song is .None {
+        if !s.queue.mine.is_empty() { s.skip(true, mut cmds); return }
         // Nothing yet: the page's list, or the songs that are liked.
         let uri = if s.place is .List(u) { u.clone() } else { LIKED.clone() }
         s.play_list(uri, .None, false, mut cmds)

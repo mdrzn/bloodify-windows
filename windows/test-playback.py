@@ -27,6 +27,31 @@ def check_restart(binary: Path, env: dict) -> None:
                 raise RuntimeError(f"Restart changed the queue field {key}")
         print(f"PASS {len(after['mine']) + len(after['tail'])} entries preserved across restart")
 
+        # Reproduce an interrupted session at the second identical manual
+        # entry, without killing another process or touching the live profile.
+        if after["mine"][0] != after["mine"][1]:
+            raise RuntimeError("The test needs two equal entries")
+        checkpoint = {
+            "written_ns": after["written_ns"] + 1_000_000, "exact": True,
+            "from": after["from"], "uri": after["mine"][1], "manual": True,
+            "place_in": 4294967295, "at_ms": 1500, "volume": 0.25,
+            "mine_left": 0, "rows_left": len(after["tail"]),
+        }
+        place = state.parent / "place.json"
+        place.write_text(json.dumps(checkpoint), encoding="utf-8")
+        resumed = play("reload")
+        if (resumed["now"] != checkpoint["uri"] or resumed["at_ms"] != 1500
+                or resumed["mine"] or not resumed["manual_now"] or resumed["tail"] != after["tail"]
+                or place.exists()):
+            raise RuntimeError("Playback recovery did not select the correct duplicate")
+        print("PASS resumed the second duplicate at 1500 ms and retained the playlist tail")
+
+        checkpoint.update(written_ns=resumed["written_ns"] - 1_000_000, at_ms=1900)
+        place.write_text(json.dumps(checkpoint), encoding="utf-8")
+        if play("reload")["at_ms"] != 1500:
+            raise RuntimeError("A stale recovery file displaced a newer save")
+        print("PASS newer full save takes priority over an old checkpoint")
+
 
 def run(binary: Path, seconds: int) -> None:
     env = os.environ.copy()

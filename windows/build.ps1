@@ -16,7 +16,7 @@ try {
         if ($LASTEXITCODE) {throw 'Failed to fetch the packages pinned by package.lock.'}
     }
     if ($Test) {
-        & $Blood test --engine native --release app/bloodify vorbis sound/eq sound/speaker/output_tests.blood visuals/ear_tests.blood visuals/flash_tests.blood visuals/visual_tests.blood soloist/soloist_tests.blood librespot/win/login_tests.blood librespot/buffer_tests.blood librespot/vectors_tests.blood
+        & $Blood test --engine native --release app/bloodify vorbis sound/eq sound/speaker app/wire visuals/ear_tests.blood visuals/flash_tests.blood visuals/visual_tests.blood soloist/soloist_tests.blood librespot/win/login_tests.blood librespot/buffer_tests.blood librespot/vectors_tests.blood
         if ($LASTEXITCODE) { throw 'Tests failed.' }
     }
     $output = (New-Item $Destination -ItemType Directory -Force).FullName

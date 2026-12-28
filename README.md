@@ -42,7 +42,7 @@ In **Settings → Audio output**, choose a device for Bloodify’s built-in play
 
 ### Work with a long queue
 
-Bloodify now saves the playing track and the order of the remaining entries, including manual moves and repeated songs. Turn on **Queue tools** and press **Q** to search the queue by title, artist or album. The total duration follows your search.
+Bloodify now saves the playing track and the order of the remaining entries, including manual moves and repeated songs. You can also build a queue before pressing Play. If you close the player first, your selections will still be there when you reopen it. Turn on **Queue tools** and press **Q** to search the queue by title, artist or album. The total duration follows your search.
 
 - **Remove repeats** keeps the first occurrence of each upcoming track. Clear the search first to see the action. Your playlists stay unchanged.
 - **Undo** restores the last queue edit while the same track is playing.

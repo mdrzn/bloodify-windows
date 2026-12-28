@@ -339,3 +339,68 @@ test "refreshing the fixture library on restart keeps the identities of the queu
     s.news(.Pretend, mut ui.Cmds.new<Msg>())
     assert order_of_queue(s) == original
 }
+
+test "entries queued before playing anything survive a restart and play first" {
+    let s = State {}
+    let n = s.lib.songs.put(Song { uri: "file:first.wav", name: "First" })
+    s.queue.add([n,n])
+    let copy = saved_roundtrip(s)
+    assert copy.queue.now is .None && copy.queue.mine.len() == 2
+    on(mut copy, .Toggle, mut ui.Cmds.new<Msg>())
+    assert copy.play.on && copy.queue.mine.len() == 1
+    assert copy.queue.now is .Some(e) && e.mine && copy.lib.songs.get(e.song).uri == "file:first.wav"
+}
+
+test "a checkpoint from another playlist cannot set a stale position on the same song" {
+    let s = queue_state()
+    s.stand(Standing { exact: true, from: "list:2", uri: "file:track-1.wav", place_in: 1, at_ms: 99 })
+    assert s.play.at_ms == 0
+}
+
+test "recovery resumes the second identical manual song and preserves the third" {
+    let s = queue_state()
+    s.queue.add([8,8,8,9])
+    let .Some(a) = s.queue.next(true) else { assert false; return }
+    s.play = Play { song: .Some(a.song) }
+    let copy = saved_roundtrip(s)
+    let _ = s.queue.next(true)
+    s.play.at_ms = 1267
+    let .Some(p) = s.checkpoint(352) else { assert false; return }
+    let checkpoint = std.json.decode<Standing>(std.json.encode(p))?
+    copy.resume_checkpoint(checkpoint, 351)
+    assert copy.play.at_ms == 1267 && order_of_queue(copy) == order_of_queue(s)
+}
+
+test "a full save wins over old playback and invalid counts leave the queue untouched" {
+    let s = queue_state()
+    let copy = saved_roundtrip(s)
+    let .Some(e) = s.queue.next(true) else { assert false; return }
+    s.play = Play { song: .Some(e.song), at_ms: 99 }
+    s.volume = 0.1
+    let .Some(p) = s.checkpoint(55) else { assert false; return }
+    let initial = order_of_queue(copy)
+    let volume = copy.volume
+    copy.resume_checkpoint(p, 56)
+    assert copy.play.at_ms == 0 && copy.volume == volume && order_of_queue(copy) == initial
+    p.rows_left = 100
+    copy.resume_checkpoint(p, 47)
+    assert copy.play.at_ms == 0 && copy.volume == volume && order_of_queue(copy) == initial
+    p.rows_left = 0
+    copy.resume_checkpoint(p, 47)
+    assert copy.play.at_ms == 0 && order_of_queue(copy) == initial
+}
+
+test "recovery distinguishes jumping over manual entries from consuming them" {
+    for skip in [true, false] {
+        let s = queue_state()
+        s.queue.add([8,9])
+        let copy = saved_roundtrip(s)
+        if skip { s.queue.clear() }
+        let key = s.queue.rest[2].key
+        let .Some(e) = s.queue.jump(key) else { assert false; return }
+        s.play = Play { song: .Some(e.song), at_ms: 514 }
+        let .Some(p) = s.checkpoint(145) else { assert false; return }
+        copy.resume_checkpoint(p, 139)
+        assert copy.play.at_ms == 514 && order_of_queue(copy) == order_of_queue(s)
+    }
+}
