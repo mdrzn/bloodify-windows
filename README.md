@@ -1,6 +1,6 @@
 # Bloodify for Windows
 
-[**Download the Windows x64 preview (3.37 MiB)**](https://github.com/mdrzn/bloodify-windows/releases/download/v0.1.0-preview.3/Bloodify-Windows-0.1.0-preview.3-x64.zip) · [Release notes and checksum](https://github.com/mdrzn/bloodify-windows/releases/tag/v0.1.0-preview.3) · [Original Mac app](https://github.com/awesamarth/bloodify)
+[**Download the Windows x64 preview (3.41 MiB)**](https://github.com/mdrzn/bloodify-windows/releases/download/v0.1.0-preview.4/Bloodify-Windows-0.1.0-preview.4-x64.zip) · [Release notes and checksum](https://github.com/mdrzn/bloodify-windows/releases/tag/v0.1.0-preview.4) · [Original Mac app](https://github.com/awesamarth/bloodify)
 
 This is an independent Windows port of [Samarth’s Bloodify](https://github.com/awesamarth/bloodify/tree/6ea7aed1316502c939a04c16e67d385d08872a8b), a Spotify player written in [Blood](https://github.com/anomalyco/blood). The interface runs on Direct3D 12 and DirectWrite. Audio goes to your Windows output device through WASAPI.
 
@@ -32,9 +32,9 @@ The built-in player includes a ten-band equalizer, lyrics when available, and fo
 
 *These screenshots were rendered by the Windows build with Bloodify’s fictional library.*
 
-## Playback changes in the source build
+## Playback in Preview 4
 
-The download above is Preview 3. Build the current branch to try the changes below. The new options in **Settings → Customize** start off.
+Press **Ctrl+,** to open Settings. You can enable **Queue tools**, **Windows media controls** and **Extended search** separately under **Customize**. All three are off by default.
 
 ### Pick an audio device
 
@@ -119,17 +119,19 @@ These are native Windows features inspired by [Spotifast](https://spotifast.rock
 
 ## Measurements
 
-| Windows x64 preview 3 | Result |
+| Windows x64 preview 4 | Result |
 | --- | ---: |
-| Portable ZIP including fonts, notices and optional setup helper | 3.37 MiB |
-| Bloodify.exe | 6.40 MiB |
-| App startup to window initialization, median | 225.5 ms |
-| Fastest and slowest window initialization | 199–357 ms |
+| Portable ZIP including fonts, notices and optional setup helper | 3.41 MiB |
+| Bloodify.exe | 6.47 MiB |
+| App startup to window initialization, median | 190.5 ms |
+| Fastest and slowest window initialization | 174–292 ms |
 | Working set at 2.2 seconds, median | 130 MiB |
 
 Measured on an Intel Core i7-14700 running Windows 11 x64. The [measurement script](windows/measure.ps1) runs Bloodify’s offline test entry point in release mode. It uses a hidden window initially sized to 1280 × 820 logical units, a fresh state folder for each process and a fictional library of 5,000 songs. The table covers [ten runs](windows/measurements.csv) after one warm-up.
 
 The startup clock begins inside the application and stops after the window and fonts are initialized. Process creation, Spotify login, network requests and time to first audio are outside that measurement. The memory sample includes the Windows UI and the offline library with playback stopped. Live results vary with artwork, screen resolution and the size of your library.
+
+A separate [one-hour playback test](windows/playback.csv) cycled through four three-second silent WAV files with simulated output. The player logged 1,199 transitions, zero playback errors and a working set of 145–146 MiB at one-minute intervals. This test checks queue transitions and memory use. It does not measure Spotify streaming or audible gaps.
 
 ## Local data
 
