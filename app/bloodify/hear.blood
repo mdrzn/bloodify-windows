@@ -22,6 +22,20 @@ pub fn State.news(mut s: State, move n: News, mut cmds: ui.Cmds<Msg>) {
     s.shelve()
 }
 
+/// A restored queue may already cover several pages, with its remaining
+/// rows reordered or removed. Compare source positions, never unique tracks.
+priv fn State.extend_source(mut s: State, uri: str) {
+    let .Some(list) = s.lib.list(uri) else { return }
+    let count = s.queue.context.len()
+    if count == 0 || count >= list.rows.len() { return }
+    for i in 0..count {
+        if list.rows[i].song != s.queue.context[i] { return }
+    }
+    let more = [list.rows[i].song for i in count..list.rows.len()]
+    s.queue.lengthen(more)
+    if s.playing != 0 { s.prepare() }
+}
+
 priv fn State.learn(mut s: State, move n: News, mut cmds: ui.Cmds<Msg>) {
     match move n {
         .SignedIn { name } => {
@@ -83,8 +97,7 @@ priv fn State.learn(mut s: State, move n: News, mut cmds: ui.Cmds<Msg>) {
         .More { uri, rows, songs: xs } => {
             let new = s.settle_rows(rows, xs)
             s.lib.more(uri, new)
-            // What plays from this list goes on into its new rows.
-            if s.queue.from == uri { s.queue.lengthen([r.song for r in new]) }
+            if s.queue.from == uri { s.extend_source(uri) }
             s.list_here(uri, mut cmds)
         }
         .ListFailed { uri, why } => {
@@ -137,7 +150,17 @@ priv fn State.learn(mut s: State, move n: News, mut cmds: ui.Cmds<Msg>) {
         }
         .Pretend => {
             let p = pretend_state()
-            s.lib = p.lib
+            if s.lib.songs.len() == 0 { s.lib = p.lib } else {
+                // A restored queue and local tracks already refer to IDs in
+                // this profile. Refresh the fixture using that same table.
+                let ids = [s.lib.songs.put(p.lib.songs.get(i.to_u32()).to_owned()) for i in 0..p.lib.songs.len()]
+                for uri in p.lib.lists.keys() {
+                    let .Some(list) = p.lib.lists.get_cloned(uri) else { continue }
+                    for row in mut list.rows { row.song = ids[row.song.to_u64()] }
+                    s.lib.fresh(move list)
+                }
+                let _ = s.lib.fresh_side(p.lib.side)
+            }
             s.shelf_of = 0
             s.home = p.home
             s.recent = p.recent

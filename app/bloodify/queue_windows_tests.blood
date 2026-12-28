@@ -295,3 +295,47 @@ test "restarting at a saved position leaves earlier play orders intact" {
     assert s.orders[0] is .Play { from_ms, paused, .. } && from_ms == 99 && paused
     assert s.orders[1] is .Play { from_ms, paused, .. } && from_ms == 500 && !paused
 }
+
+priv fn fragment(ids: Vec<u32>) -> Vec<Row> {
+    [Row { song: id, mark: "row-$id" } for id in ids]
+}
+
+priv fn file_tracks(ids: Vec<u32>) -> Vec<Song> {
+    [Song { uri: "file:track-$id.wav", name: "Track $id", ms: 1000 } for id in ids]
+}
+
+test "reloading an already queued playlist in pages never re-adds removed rows" {
+    let s = queue_state()
+    let c = ui.Cmds.new<Msg>()
+    s.queue.remove([s.queue.rest[1].key])
+    let original = order_of_queue(s)
+    s.news(.List { list: List { uri: "list:1", rows: fragment([0,1]), total: 7 }, songs: file_tracks([0,1]) }, mut c)
+    s.news(.More { uri: "list:1", rows: fragment([0,1,2]), songs: file_tracks([2,3,4]) }, mut c)
+    s.news(.More { uri: "list:1", rows: fragment([0,1]), songs: file_tracks([5,6]) }, mut c)
+    assert s.queue.context.len() == 7 && order_of_queue(s) == original
+}
+
+test "a page overlapping the saved queue appends just the new suffix, including intentional repeats" {
+    let s = queue_state()
+    let c = ui.Cmds.new<Msg>()
+    s.news(.List { list: List { uri: "list:1", rows: fragment([0,1,2,3,4]), total: 10 }, songs: file_tracks([0,1,2,3,4]) }, mut c)
+    s.news(.More { uri: "list:1", rows: fragment([0,1,2,3,4]), songs: file_tracks([5,6,6,7,8]) }, mut c)
+    assert s.queue.context == [0,1,2,3,4,5,6,6,7,8]
+    assert s.queue.rest.len() == 8
+}
+
+test "late pages cannot splice a new playlist revision into a hand edited queue" {
+    let s = queue_state()
+    let c = ui.Cmds.new<Msg>()
+    let original = order_of_queue(s)
+    s.news(.List { list: List { uri: "list:1", rows: fragment([0,1,2,3,4,5]), total: 8 }, songs: file_tracks([8,1,2,3,4,5]) }, mut c)
+    s.news(.More { uri: "list:1", rows: fragment([0,1]), songs: file_tracks([6,7]) }, mut c)
+    assert order_of_queue(s) == original
+}
+
+test "refreshing the fixture library on restart keeps the identities of the queued tracks" {
+    let s = saved_roundtrip(queue_state())
+    let original = order_of_queue(s)
+    s.news(.Pretend, mut ui.Cmds.new<Msg>())
+    assert order_of_queue(s) == original
+}

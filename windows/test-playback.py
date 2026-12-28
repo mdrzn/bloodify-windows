@@ -9,11 +9,31 @@ import tempfile
 import wave
 
 
+def check_restart(binary: Path, env: dict) -> None:
+    with tempfile.TemporaryDirectory(prefix="bloodify-reload-") as root:
+        state = Path(root) / "state.json"
+
+        def play(scene):
+            subprocess.run([str(binary), root, scene, "3900"], cwd=binary.parent, env=env,
+                           stdout=subprocess.DEVNULL, check=True, timeout=20)
+            return json.loads(state.read_text(encoding="utf-8"))
+
+        before = play("queue-tools")
+        after = play("reload")
+        if not before.get("now") or len(before.get("mine", [])) != 2 or not before.get("tail"):
+            raise RuntimeError("The initial queue did not load")
+        for key in ("now", "mine", "context", "tail", "extra", "from", "place_in", "shuffle", "manual_now"):
+            if before.get(key) != after.get(key):
+                raise RuntimeError(f"Restart changed the queue field {key}")
+        print(f"PASS {len(after['mine']) + len(after['tail'])} entries preserved across restart")
+
+
 def run(binary: Path, seconds: int) -> None:
     env = os.environ.copy()
     for key in ("FAKE_KEY", "FAKE_PORT", "LOUD", "FROM", "BIG"):
         env.pop(key, None)
     env.update(BLOODIFY_BENCH_WINDOW="1", HIDDEN="1")
+    check_restart(binary, env)
     with tempfile.TemporaryDirectory(prefix="bloodify-silence-") as root:
         media = Path(root) / "media"
         media.mkdir()
