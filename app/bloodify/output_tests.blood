@@ -1,0 +1,41 @@
+namespace bloodify
+
+test "output selection remembers an endpoint, never a row or display name" {
+    let s = State {}
+    assert s.outputs.current.id.is_empty() && !s.outputs.open
+    on(mut s, .Outputs(true), mut ui.Cmds.new<Msg>())
+    assert s.outputs.scan && s.outputs.loading
+    s.found_outputs([sound.Output { id: "one", name: "USB" }, sound.Output { id: "two", name: "USB" }])
+    on(mut s, .Output("two"), mut ui.Cmds.new<Msg>())
+    assert !s.outputs.open && s.outputs.current.id == "two" && s.outputs.changed
+    let restored = State {}
+    restored.restore(std.json.decode<Saved>(std.json.encode(s.saved()))?)
+    assert restored.outputs.current.id == "two" && restored.outputs.choices.is_empty()
+    restored.show_outputs(true)
+    restored.found_outputs([sound.Output { id: "one", name: "USB" }])
+    assert restored.outputs.missing() && restored.outputs.current.id == "two"
+    restored.pick_output("unknown")
+    assert restored.outputs.current.id == "two" && restored.outputs.open
+    restored.pick_output("")
+    assert restored.outputs.current.id.is_empty() && restored.outputs.changed
+}
+
+test "a late device response does not reopen the chooser or change the route" {
+    let s = State {}
+    s.outputs.current = sound.Output { id: "one", name: "USB" }
+    s.show_outputs(true)
+    s.show_outputs(false)
+    s.found_outputs([sound.Output { id: "one", name: "Desk" }])
+    assert !s.outputs.open && s.outputs.current.name == "Desk" && !s.outputs.changed
+    s.pick_output("")
+    assert s.outputs.current.id == "one"
+    s.customize(.Reset)
+    assert s.outputs.current.id == "one"
+}
+
+test "old profiles follow the Windows playback default" {
+    let x = std.json.decode<Saved>("{\"zoom\":1.0}")?
+    let s = State {}
+    s.restore(x)
+    assert s.outputs.current.id.is_empty()
+}

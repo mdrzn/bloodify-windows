@@ -193,7 +193,7 @@ pub fn State.page(s: State) -> Page {
         }
         .Equalizer => Page { hero: 664.0 }
         .Customize => Page { hero: CUSTOM_HEIGHT + (if std.os.target_os() == 2 { 62.0 } else { 0.0 }) + if s.mods.wave { WAVE_OPTIONS_HEIGHT } else { 0.0 } }
-        .Settings => Page { hero: (if std.os.target_os() == 2 { 1483.0 } else { 1552.0 }) + s.folders.len().to_f32() * 40.0 }
+        .Settings => Page { hero: (if std.os.target_os() == 2 { 1483.0 + (if s.in_panel { 0.0 } else { 69.0 + s.outputs.extra() }) } else { 1552.0 }) + s.folders.len().to_f32() * 40.0 }
         .List(_) => {
             let shelves: Vec<f32> = []
             if s.open_list() is .Some(l) { shelves = [shelf_height(w, x.cards.len(), true) for x in l.shelves] }

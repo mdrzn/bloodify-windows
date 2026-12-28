@@ -240,7 +240,8 @@ pub fn State.told(mut s: State, t: Told, mut cmds: ui.Cmds<Msg>) {
         }
         .Unplugged => {
             s.play.on = false
-            s.say("Paused: the headphones are gone", .Plain, mut cmds)
+            s.play.loading = false
+            s.say(if s.outputs.current.id.is_empty() { "Playback paused because the audio output disconnected" } else { "Selected output unavailable. Choose another device in Settings." }, .Plain, mut cmds)
         }
         .Primed => {}
         .Elsewhere(on) => s.play.on = on

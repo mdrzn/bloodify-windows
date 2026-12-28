@@ -4,6 +4,7 @@
 #define COBJMACROS
 #include <windows.h>
 #include <mmdeviceapi.h>
+#include <propsys.h>
 #include <audioclient.h>
 #include <avrt.h>
 #include <malloc.h>
@@ -28,7 +29,78 @@ static void soon(struct sm_speaker *s) {
     if (s->wake) SetEvent(s->wake);
 }
 
+// Device discovery runs on a library worker only when the picker is opened.
+// Pack complete UTF-8 (endpoint ID, display name) pairs separated by NULs.
+// The opaque ID, never a translated or duplicated display name, is the key.
+static const PROPERTYKEY friendly_name = {
+    {0xa45c254e,0xdf1c,0x4efd,{0x80,0x20,0x67,0xd1,0x46,0xa8,0x50,0xe0}}, 14
+};
+
+uint64_t sm_outputs(uint8_t *dst, uint64_t room) {
+    if (!dst || !room || room > INT_MAX) return 0;
+    HRESULT init = CoInitializeEx(NULL, COINIT_MULTITHREADED);
+    if (FAILED(init) && init != RPC_E_CHANGED_MODE) return 0;
+    IMMDeviceEnumerator *devices = NULL;
+    IMMDeviceCollection *list = NULL;
+    UINT count = 0;
+    uint64_t used = 0;
+    if (SUCCEEDED(CoCreateInstance(&cls_devices, NULL, CLSCTX_ALL, &iid_devices, (void **)&devices)) &&
+        SUCCEEDED(IMMDeviceEnumerator_EnumAudioEndpoints(devices, eRender, DEVICE_STATE_ACTIVE, &list))) {
+        IMMDeviceCollection_GetCount(list, &count);
+    }
+    for (UINT i=0; i<count && used<room; i++) {
+        IMMDevice *device = NULL;
+        LPWSTR id = NULL;
+        IPropertyStore *props = NULL;
+        PROPVARIANT value = {0};
+        if (FAILED(IMMDeviceCollection_Item(list, i, &device))) continue;
+        if (SUCCEEDED(IMMDevice_GetId(device, &id)) && wcslen(id) < OUTPUT_CHARS &&
+            SUCCEEDED(IMMDevice_OpenPropertyStore(device, STGM_READ, &props)) &&
+            SUCCEEDED(IPropertyStore_GetValue(props, &friendly_name, &value)) &&
+            value.vt == VT_LPWSTR && value.pwszVal && *value.pwszVal) {
+            int cap = (int)(room-used);
+            int k = WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS, id, -1, (char *)dst+used, cap, NULL, NULL);
+            if (k>1 && k<cap) {
+                int n = WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS, value.pwszVal, -1,
+                                           (char *)dst+used+k, cap-k, NULL, NULL);
+                if (n>1) used += k+n;
+            }
+        }
+        PropVariantClear(&value);
+        if (props) IPropertyStore_Release(props);
+        CoTaskMemFree(id);
+        IMMDevice_Release(device);
+    }
+    if (list) IMMDeviceCollection_Release(list);
+    if (devices) IMMDeviceEnumerator_Release(devices);
+    if (SUCCEEDED(init)) CoUninitialize();
+    return used;
+}
+
+// The render thread takes a short snapshot on attach. Never hold a lock
+// during COM calls, while waiting for hardware or while filling buffers.
+void sm_speaker_output(struct sm_speaker *s, const uint8_t *id, uint64_t length) {
+    WCHAR choice[OUTPUT_CHARS] = {0};
+    if (length) {
+        if (!id || length > OUTPUT_CHARS*4 || memchr(id,0,(size_t)length) ||
+            !MultiByteToWideChar(CP_UTF8,MB_ERR_INVALID_CHARS,(const char*)id,(int)length,
+                                 choice,OUTPUT_CHARS-1)) {
+            // Invalid saved identity must never send private audio to default speakers.
+            wcscpy_s(choice, OUTPUT_CHARS, L"invalid endpoint");
+        }
+    }
+    AcquireSRWLockExclusive(&s->output_lock);
+    if (wcscmp(s->output, choice)) {
+        wcscpy_s(s->output, OUTPUT_CHARS, choice);
+        s->output_revision++;
+    }
+    ReleaseSRWLockExclusive(&s->output_lock);
+    soon(s);
+}
+
 struct endpoint {
+    bool pinned;
+    uint64_t revision;
     IMMDevice *device;
     IAudioClient *client;
     IAudioRenderClient *sink;
@@ -47,7 +119,19 @@ static void drop(struct endpoint *e) {
 }
 
 static HRESULT attach(struct endpoint *e, IMMDeviceEnumerator *devices, HANDLE ready, struct sm_speaker *s) {
-    HRESULT hr = IMMDeviceEnumerator_GetDefaultAudioEndpoint(devices, eRender, eMultimedia, &e->device);
+    WCHAR choice[OUTPUT_CHARS];
+    AcquireSRWLockShared(&s->output_lock);
+    e->revision = s->output_revision;
+    wcscpy_s(choice, OUTPUT_CHARS, s->output);
+    ReleaseSRWLockShared(&s->output_lock);
+    e->pinned = choice[0] != 0;
+    HRESULT hr = e->pinned ? IMMDeviceEnumerator_GetDevice(devices, choice, &e->device) :
+                             IMMDeviceEnumerator_GetDefaultAudioEndpoint(devices, eRender, eMultimedia, &e->device);
+    if (e->pinned) {
+        DWORD state;
+        if (FAILED(hr) || FAILED(IMMDevice_GetState(e->device, &state)) || state != DEVICE_STATE_ACTIVE)
+            return AUDCLNT_E_DEVICE_INVALIDATED;
+    }
     if (FAILED(hr)) return hr;
     hr = IMMDevice_GetId(e->device, &e->id);
     if (FAILED(hr)) return hr;
@@ -117,6 +201,12 @@ static DWORD WINAPI pump(void *arg) {
             continue;
         }
         ULONGLONG now = GetTickCount64();
+        if (e.client && e.revision != s->output_revision) {
+            uint64_t at = heard_by(s, now_ns());
+            drop(&e);
+            go_back(s, at);
+            retry = 0;
+        }
         if (!e.client && SUCCEEDED(hr)) {
             hr = attach(&e, devices, events[1], s);
             check = now + 500;
@@ -127,7 +217,7 @@ static DWORD WINAPI pump(void *arg) {
             DWORD state = 0;
             if (FAILED(IMMDevice_GetState(e.device, &state)) || state != DEVICE_STATE_ACTIVE) {
                 hr = AUDCLNT_E_DEVICE_INVALIDATED;
-            } else if (!changed(devices, &e)) {
+            } else if (e.pinned || !changed(devices, &e)) {
                 changed_at = 0;
             } else if (!changed_at) {
                 changed_at = now;
@@ -140,7 +230,7 @@ static DWORD WINAPI pump(void *arg) {
         }
         if (SUCCEEDED(hr)) hr = fill(&e, s);
         if (FAILED(hr)) {
-            bool lost = e.started && (hr == AUDCLNT_E_DEVICE_INVALIDATED ||
+            bool lost = (e.started || e.pinned) && (hr == AUDCLNT_E_DEVICE_INVALIDATED ||
                                       hr == AUDCLNT_E_RESOURCES_INVALIDATED);
             uint64_t at = heard_by(s, now_ns());
             drop(&e);

@@ -15,6 +15,7 @@ pub fn scene(name: str) -> Vec<(u64, Msg)> {
         // 5,000 rows go by at 75 a second, for eight seconds.
         "bench" => [(100, .Go(.List(LIKED)))]
         "bench-playing" => [(100, .Go(.List(LIKED))), (250, .PlaySong(0))]
+        "outputs" => [(780, .Go(.Settings)), (1220, .Outputs(true))]
         "queue-tools" => [(1020, .Go(.List(LIKED))), (1240, .Custom(.QueueTools)), (1270, .Theme(1)), (1370, .Show(.Queue)), (1420, .PlayList { uri: LIKED, mixed: false }), (1670, .Act(.InLine)), (1770, .Act(.InLine))]
         "queue-history" => [(1020, .Go(.List(LIKED))), (1120, .Custom(.QueueTools)), (1220, .PlayList { uri: LIKED, mixed: false }), (1420, .Next), (1570, .Next), (1740, .Next), (1920, .Show(.Queue)), (2070, .QueuePage(true))]
         "queue-search" => [(1020, .Go(.List(LIKED))), (1120, .Custom(.QueueTools)), (1220, .PlayList { uri: LIKED, mixed: false }), (1370, .Show(.Queue)), (1670, .QueueFind("The"))]

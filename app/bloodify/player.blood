@@ -5,6 +5,7 @@ namespace bloodify
 
 /// What the player's thread is sent: orders from the window, songs from the library's thread.
 pub enum ToPlayer {
+    Output(str)
     /// `nth` counts them: what the player tells of its place says which was the last it had obeyed.
     Order { o: Order, nth: u64 }
     /// The song from the last time and its place: it is made ready up to the first samples, and waits. Playing it then only
@@ -105,6 +106,7 @@ priv struct Parked { uri: str, song: librespot.Song }
 const PARKED_MOST: u64 = 2
 
 pub linear struct Deck {
+    priv output: str = ""
     priv speaker: Option<sound.Speaker>
     /// Without a device: a test pulls the samples.
     priv silent: bool
@@ -243,6 +245,10 @@ pub fn Deck.take(mut d: Deck, move m: ToPlayer, ring: std.sync.Mutex<Ring>, erra
     d.tend_next_at = 0
     match move m {
         .Quit => return false
+        .Output(id) => {
+            d.output = id
+            if d.speaker is .Some(s) { s.output(d.output) }
+        }
         .Prime { uri, ms } => {
             let idle = (if d.reel is .Some(r) { r.ticket == 0 } else { true }) && (if d.want is .Some(w) { w.ticket == 0 } else { true })
             let has = d.primed == .Some((uri.clone(), ms)) && (d.reel is .Some(_) || d.want is .Some(_))
@@ -378,7 +384,7 @@ priv fn Deck.begin(mut d: Deck, w: Wanted, move song: Vec<librespot.Song>, ring:
         } }
         let old = std.mem.replace(mut d.speaker, move got)
         if move old is .Some(x) { sound.Speaker.close(move x) }
-        if d.speaker is .Some(s) { s.volume(d.volume) }
+        if d.speaker is .Some(s) { s.output(d.output); s.volume(d.volume) }
     }
     if d.speaker is .None { return }
     let r = try { open_reel(w.ticket, w.uri, move song)? } catch { e => {

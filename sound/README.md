@@ -42,7 +42,10 @@ provide { sound.Mac } {
 ## Windows
 
 The Windows build keeps the original `sound.Mac` service name so the same Blood player can use either backend.
-WASAPI renders to the default multimedia endpoint in shared mode. The same ring, fades and elapsed-frame
+WASAPI renders in shared mode and follows the Windows multimedia default until you choose
+a device under Settings → Audio output. Bloodify keeps the endpoint ID in the local profile.
+If the chosen device goes away, playback pauses. Reconnect it or select another output, then press Play.
+Windows keeps its own default for other apps. The same ring, fades and elapsed-frame
 accounting drive the Windows output, the Mac output and the in-memory tests.
 
 Media Foundation decodes local WAV, MP3, AAC, ALAC and FLAC files. Mono and stereo integer PCM AIFF files

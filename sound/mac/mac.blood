@@ -8,6 +8,8 @@ pub shareable extern service Mac {
     priv fn file_read(file: u64, mut out: [f32]) -> i64 = "sm_file_read"
     priv fn file_seek(file: u64, frame: u64) -> i32 = "sm_file_seek"
 
+    priv fn outputs(mut bytes: [u8]) -> u64 = "sm_outputs"
+    priv fn speaker_output(s: u64, id: [u8]) = "sm_speaker_output"
     priv fn speaker_new(room: u64) -> u64 = "sm_speaker_new"
     priv fn speaker_connect(s: u64) -> i32 = "sm_speaker_connect"
     priv fn speaker_free(s: u64) = "sm_speaker_free"

@@ -28,6 +28,8 @@ pub enum Spot {
 pub enum Msg {
     Custom(Feature)
     MediaUnavailable
+    Outputs(bool)
+    Output(str)
     QueuePage(bool)
     QueueFind(str)
     QueueUndo
@@ -387,6 +389,7 @@ pub struct Slider { pub name: str, pub label: str, pub min: f32, pub max: f32, p
 pub const FROM_COVER: str = "~cover"
 
 pub struct State {
+    pub outputs: Outputs = Outputs {}
     pub mods: Custom = Custom {}
     pub accent_input: str = ""
     pub timings: Vec<Timing> = []

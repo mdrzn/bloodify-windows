@@ -82,7 +82,7 @@ pub fn run(move mode: Mode) -> u8 needs { World } {
     defer std.sync.Channel.release(move library)
     let chores: std.sync.Channel<bloodify.Chore> = std.sync.Channel.unbounded()
     defer std.sync.Channel.release(move chores)
-    let painted: std.sync.Channel<bloodify.Painted> = std.sync.Channel.unbounded()
+    let painted: std.sync.Channel<bloodify.WorkerResult> = std.sync.Channel.unbounded()
     defer std.sync.Channel.release(move painted)
     let wanted: std.sync.Channel<str> = std.sync.Channel.unbounded()
     defer std.sync.Channel.release(move wanted)
@@ -170,7 +170,7 @@ struct Engine {
 }
 
 fn Engine.serve(
-    mut e: Engine, news: std.sync.Channel<bloodify.News>, told: std.sync.Channel<bloodify.Told>, deck: std.sync.Channel<bloodify.ToPlayer>, library: std.sync.Channel<bloodify.ToLibrary>, chores: std.sync.Channel<bloodify.Chore>, painted: std.sync.Channel<bloodify.Painted>,
+    mut e: Engine, news: std.sync.Channel<bloodify.News>, told: std.sync.Channel<bloodify.Told>, deck: std.sync.Channel<bloodify.ToPlayer>, library: std.sync.Channel<bloodify.ToLibrary>, chores: std.sync.Channel<bloodify.Chore>, painted: std.sync.Channel<bloodify.WorkerResult>,
     wanted: std.sync.Channel<str>, fetched: std.sync.Channel<Fetched>, now: std.sync.Mutex<bloodify.Now>, ring: std.sync.Mutex<bloodify.Ring>,
 ) needs { World } {
     let idle_since = std.sys.Clock.now()
@@ -293,7 +293,7 @@ fn Engine.awake(mut e: Engine) needs { bloodify.MacWindow, EngineLog } {
 }
 
 /// The media keys and Now Playing, and the other Bloodify: whoever began last plays.
-fn Engine.media(mut e: Engine, chores: std.sync.Channel<bloodify.Chore>, painted: std.sync.Channel<bloodify.Painted>, t: u64, mut cmds: ui.Cmds<bloodify.Msg>) needs { bloodify.MacWindow, EngineMac, EngineLog } {
+fn Engine.media(mut e: Engine, chores: std.sync.Channel<bloodify.Chore>, painted: std.sync.Channel<bloodify.WorkerResult>, t: u64, mut cmds: ui.Cmds<bloodify.Msg>) needs { bloodify.MacWindow, EngineMac, EngineLog } {
     let value: f64 = 0.0
     loop {
         let what = bloodify.MacWindow.next(mut value)
@@ -304,7 +304,7 @@ fn Engine.media(mut e: Engine, chores: std.sync.Channel<bloodify.Chore>, painted
         note("another Bloodify began to play: pausing")
         e.does(.Toggle, mut cmds)
     }
-    let pics: Vec<bloodify.Painted> = []
+    let pics: Vec<bloodify.WorkerResult> = []
     let _ = painted.drain(mut pics)
     for x in move pics {
         if move x is .Here(p) { if p.want.url == e.art {

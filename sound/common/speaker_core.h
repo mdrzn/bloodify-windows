@@ -1,6 +1,9 @@
 // Shared between Core Audio and WASAPI. Only the device thread calls render.
 // Platform code supplies a monotonic clock, a wakeup, and the audio device lifetime.
 #pragma once
+#ifdef _WIN32
+#define OUTPUT_CHARS 1025
+#endif
 #include "../mac/sound_mac.h"
 #include <stdatomic.h>
 #include <stdlib.h>
@@ -70,6 +73,9 @@ struct sm_speaker {
 
 #ifdef _WIN32
     HANDLE wake, worker;
+    SRWLOCK output_lock;
+    WCHAR output[OUTPUT_CHARS];
+    _Atomic uint64_t output_revision;
 #else
     // The queue's own.
     dispatch_queue_t queue;

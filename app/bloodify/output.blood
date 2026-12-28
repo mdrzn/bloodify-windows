@@ -1,0 +1,53 @@
+namespace bloodify
+
+/// Only the preference is persisted. Re-read active endpoints on each open,
+/// off the UI and playback threads. The default route is always available.
+pub struct Outputs {
+    pub current: sound.Output = sound.Output {}
+    pub choices: Vec<sound.Output> = []
+    pub open: bool = false
+    pub scan: bool = false
+    pub loading: bool = false
+    pub changed: bool = false
+}
+
+fn State.pick_output(mut s: State, id: str) {
+    if !s.outputs.open { return }
+    let choice = sound.Output {}
+    if !id.is_empty() {
+        let i = s.outputs.choices.find_index({ x => x.id == id }) ?? return
+        choice = s.outputs.choices[i].clone()
+    }
+    s.outputs.changed = choice.id != s.outputs.current.id || s.outputs.changed
+    s.outputs.current = choice
+    s.outputs.open = false
+    s.scroll_to(s.off())
+}
+
+fn State.show_outputs(mut s: State, open: bool) {
+    s.outputs.open = open
+    if open && !s.outputs.loading {
+        s.outputs.choices = []
+        s.outputs.scan = true
+        s.outputs.loading = true
+    }
+    s.scroll_to(s.off())
+}
+
+fn State.found_outputs(mut s: State, move choices: Vec<sound.Output>) {
+    s.outputs.loading = false
+    s.outputs.choices = move choices
+    for item in s.outputs.choices {
+        if s.outputs.current.id == item.id { s.outputs.current.name = item.name.clone() }
+    }
+    s.stirs += 1
+}
+
+fn Outputs.missing(a: Outputs) -> bool {
+    !a.current.id.is_empty() && !a.loading && !a.choices.any({ x => x.id == a.current.id })
+}
+
+fn Outputs.extra(a: Outputs) -> f32 {
+    if !a.open { return 0.0 }
+    48.0 + 44.0 * (a.choices.len().to_f32() + 1.0)
+}

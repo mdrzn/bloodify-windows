@@ -1,0 +1,10 @@
+namespace sound
+
+test "endpoint discovery keeps Unicode, duplicate names and ignores a partial pair" {
+    let data: Vec<u8> = [49,0,195,169,0,50,0,195,169,0,51,0,65]
+    let found = parse_outputs(data)
+    assert found.len() == 2
+    assert found[0].name == "é" && found[1].name == "é"
+    assert found[0].id == "1" && found[1].id == "2"
+    assert parse_outputs([]).is_empty()
+}

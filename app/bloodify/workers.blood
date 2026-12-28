@@ -3,13 +3,13 @@ namespace bloodify
 
 /// A picture, cut to size: rows of red, green, blue, alpha.
 pub struct Pic { pub want: Want, pub pixels: Vec<u8>, pub side: u32, pub tokens: Vec<shader.Setting> }
-pub enum Painted { Here(Pic), Missing(Want) }
+pub enum WorkerResult { Outputs(Vec<sound.Output>), Here(Pic), Missing(Want) }
 
 /// What the two workers do: pictures, and the files on this PC.
-pub enum Chore { Buffered(WavePiece), Intro(WavePiece), Overview { ticket: u64, path: str }, Paint(Want), Files(ToFiles), Rest }
+pub enum Chore { Outputs, Buffered(WavePiece), Intro(WavePiece), Overview { ticket: u64, path: str }, Paint(Want), Files(ToFiles), Rest }
 
 /// A worker. It ends when its inbox closes.
-pub fn work_on(ring: std.sync.Mutex<Ring>, dir: str, made_up: str, inbox: std.sync.Channel<Chore>, out: std.sync.Channel<Painted>, news: std.sync.Channel<News>, wake: () -> ()) needs { librespot.Web, librespot.Journal, std.sys.Fs, std.tasks.Tasks, MacAny, sound.Mac } {
+pub fn work_on(ring: std.sync.Mutex<Ring>, dir: str, made_up: str, inbox: std.sync.Channel<Chore>, out: std.sync.Channel<WorkerResult>, news: std.sync.Channel<News>, wake: () -> ()) needs { librespot.Web, librespot.Journal, std.sys.Fs, std.tasks.Tasks, MacAny, sound.Mac } {
     let busy = false
     loop {
         // After a burst of pictures what they needed goes back to macOS.
@@ -19,11 +19,12 @@ pub fn work_on(ring: std.sync.Mutex<Ring>, dir: str, made_up: str, inbox: std.sy
         if move got is .Some(c) {
             busy = true
             match move c {
+                .Outputs => { let _ = out.try_send(.Outputs(sound.outputs())) }
                 .Overview { ticket, path } => scan_local(ticket, path, ring) ?? {}
                 .Buffered(piece) => measure_buffer(move piece, ring)
                 .Intro(piece) => measure_intro(piece, ring)
                 .Paint(w) => {
-                    let made = try { paint(dir, made_up, w)? } catch { NoPicture {} => Painted.Missing(w.clone()) }
+                    let made = try { paint(dir, made_up, w)? } catch { NoPicture {} => WorkerResult.Missing(w.clone()) }
                     let _ = out.try_send(made)
                 }
                 .Files(x) => files(x, news)
@@ -40,7 +41,7 @@ pub fn work_on(ring: std.sync.Mutex<Ring>, dir: str, made_up: str, inbox: std.sy
 @derive(Copy)
 pub struct NoPicture {}
 
-priv fn paint(dir: str, made_up: str, w: Want) -> Painted needs { librespot.Web, librespot.Journal, std.sys.Fs } fails { NoPicture } {
+priv fn paint(dir: str, made_up: str, w: Want) -> WorkerResult needs { librespot.Web, librespot.Journal, std.sys.Fs } fails { NoPicture } {
     if w.url.starts_with("sign:") { return .Here(Pic { want: w.clone(), pixels: draw_sign(w.url, w.side), side: w.side, tokens: [] }) }
     let bytes = try { picture_bytes(dir, made_up, w.url)? } catch { _ => fail NoPicture {} }
     let img = try { image.decode(bytes, image.Caps.default())? } catch { _ => fail NoPicture {} }

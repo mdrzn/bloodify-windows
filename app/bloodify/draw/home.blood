@@ -129,6 +129,7 @@ fn draw_settings(mut v: ui.View<Msg>, look: Look, s: State) {
             pill(mut v, "open", "Customize", "", false, .Go(.Customize))
         }
         v.rect("custom-line", ui.Box { h: px(1.0), style: v.style(ui.Style { bg: .Some(white(0.07)) }) })
+        if std.os.target_os() == 2 && !s.in_panel { draw_outputs(mut v, s) }
         v.row("size", ui.Box { h: px(68.0), gap: 14.0, align: .Center }) { v =>
             setting(mut v, "s", "Size", if s.in_panel { "How large everything is" } else { "Use Ctrl+plus or Ctrl+minus to zoom. Ctrl+0 restores the default size." })
             let z = s.zoom_held ?? s.zoom

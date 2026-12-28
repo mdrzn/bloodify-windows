@@ -1,0 +1,28 @@
+namespace bloodify
+
+fn draw_outputs(mut v: ui.View<Msg>, s: State) {
+    let selected = if s.outputs.current.id.is_empty() { "Windows default" } else if s.outputs.current.name.is_empty() { "Saved output" } else { s.outputs.current.name.clone() }
+    let title = if s.outputs.open && s.outputs.missing() { "$selected · disconnected" } else { selected }
+    v.rect("output-line", ui.Box { h: px(1.0), style: v.style(ui.Style { bg: .Some(white(0.07)) }) })
+    v.row("output", ui.Box { h: px(68.0), gap: 12.0, align: .Center }) { v =>
+        setting(mut v, "name", "Audio output", if s.solo.on { "Soloist handles its own audio" } else { title })
+        pill(mut v, "open", if s.outputs.open { "Done" } else { "Choose" }, "", false, .Outputs(!s.outputs.open))
+    }
+    if !s.outputs.open { return }
+    v.col("devices", ui.Box { h: px(s.outputs.extra()), pad: ui.Insets.xy(12.0, 0.0), style: v.style(ui.Style { radius: 10.0, bg: .Some(white(0.035)) }) }) { v =>
+        for i in 0..s.outputs.choices.len()+1 {
+            let item = if i == 0 { sound.Output { name: "Windows default" } } else { s.outputs.choices[i-1].clone() }
+            let active = item.id == s.outputs.current.id
+            v.row_at("device", i, ui.Box { h: px(44.0), gap: 12.0, align: .Center }) { v =>
+                line(mut v, "label", item.name, .Fill, type_of(14.5, if active { HALF } else { REGULAR }, if active { s.skin().bright } else { TEXT }))
+                if active { word(mut v, "active", "Selected", type_of(13.5, HALF, s.skin().bright)) }
+                else { pill(mut v, "select", "Use", "", false, .Output(item.id.clone())) }
+            }
+        }
+        v.row("note", ui.Box { h: px(48.0), gap: 8.0, align: .Center }) { v =>
+            let note = if s.outputs.loading { "Looking for devices…" } else if s.outputs.choices.is_empty() { "No active outputs found" } else { "The built-in player pauses if the selected device disconnects." }
+            line(mut v, "text", note, .Fill, type_of(13.0, REGULAR, DIM))
+            if !s.outputs.loading { words_button(mut v, "refresh", "Refresh", type_of(14.0, HALF, s.skin().bright), .Outputs(true)) }
+        }
+    }
+}

@@ -96,7 +96,7 @@ pub fn run_app(move mode: Mode, each: (u64, State) -> bool) -> u8 needs { libres
     defer std.sync.Channel.release(move library)
     let chores: std.sync.Channel<Chore> = std.sync.Channel.unbounded()
     defer std.sync.Channel.release(move chores)
-    let painted: std.sync.Channel<Painted> = std.sync.Channel.unbounded()
+    let painted: std.sync.Channel<WorkerResult> = std.sync.Channel.unbounded()
     defer std.sync.Channel.release(move painted)
     let solo: std.sync.Channel<ToSolo> = std.sync.Channel.unbounded()
     defer std.sync.Channel.release(move solo)
@@ -117,6 +117,7 @@ pub fn run_app(move mode: Mode, each: (u64, State) -> bool) -> u8 needs { libres
         // Read first: the session is opened with the song from the last time.
         let s = State.started(d.state)
         // Asked for before anything else, so that it is the first thing the session does.
+        if !s.outputs.current.id.is_empty() { let _ = deck.try_send(.Output(s.outputs.current.id.clone())) }
         if s.restored() is .Some((uri, ms)) { let _ = deck.try_send(.Prime { uri, ms }) }
         let first = if s.restored() is .Some((uri, _)) { uri } else { "" }
         let t2 = fork { if mode.pretend { pretend_on(library, news) { MacAny.wake() } } else { library_on(mode.config.clone(), first, library, news, deck, { url => if quiet { std.sys.Fs.write_atomic("${d.state}/browse", url) ?? {} } else { MacAny.browse(url) } }) { MacAny.wake() } } }
@@ -160,7 +161,7 @@ pub fn run_app(move mode: Mode, each: (u64, State) -> bool) -> u8 needs { libres
 
 priv fn window_loop(
     mode: Mode, d: Dirs, mut s: State, began: u64, news: std.sync.Channel<News>, told: std.sync.Channel<Told>, deck: std.sync.Channel<ToPlayer>, late: std.sync.Channel<ToPlayer>, library: std.sync.Channel<ToLibrary>, chores: std.sync.Channel<Chore>,
-    painted: std.sync.Channel<Painted>, screen: std.sync.Channel<ToScreen>, solo: std.sync.Channel<ToSolo>, now: std.sync.Mutex<Now>, ring: std.sync.Mutex<Ring>, frame: std.sync.Mutex<Frame>, each: (u64, State) -> bool,
+    painted: std.sync.Channel<WorkerResult>, screen: std.sync.Channel<ToScreen>, solo: std.sync.Channel<ToSolo>, now: std.sync.Mutex<Now>, ring: std.sync.Mutex<Ring>, frame: std.sync.Mutex<Frame>, each: (u64, State) -> bool,
 ) -> u8 needs { MacAny, MacWindow, ui.WindowHost, ui.MacUnsafeHost, std.sys.Clock, std.sys.Stdio } {
     let bare = mode.quiet && !mode.window
     MacWindow.before()
@@ -361,11 +362,15 @@ priv fn window_loop(
         }
 
         // Pictures
-        let ps: Vec<Painted> = []
+        let ps: Vec<WorkerResult> = []
         let _ = painted.drain(mut ps)
         let song_cover = if s.song_now() is .Some(x) { x.cover.clone() } else { "" }
         for p in move ps {
             match move p {
+                .Outputs(items) => {
+                    s.found_outputs(move items)
+                    changed = true
+                }
                 .Missing(w) => look.covers.missing(w)
                 .Here(x) => {
                     if std.os.target_os() == 2 && l.system_media && s.mods.system_media && x.want.side == 416 && x.want.url == song_cover && l.shown_cover == song_cover && !mode.quiet {
@@ -465,7 +470,7 @@ priv fn window_loop(
             r.invalidate(ui.app.MAIN)
         }
         if changed { owed = true }
-        if owed && (bare && !mode.hidden || !bare && MacAny.visible() != 0) {
+        if owed && (bare && !mode.hidden || !bare && (mode.window || MacAny.visible() != 0)) {
             owed = false
             r.invalidate(ui.app.MAIN)
         }
@@ -484,6 +489,9 @@ priv fn window_loop(
                 if base.0 != 0 {
                     let sec = (std.sys.Clock.now() - base.0).to_f64() / 1e9
                     std.sys.Stdio.eprintln("of one core: ${((MacWindow.cpu() - base.1) / sec * 100.0).to_f32()} %, ${((turns - base.2).to_f64() / sec).to_f32()} turns a second")
+                }
+                if s.place is .Settings && mode.window {
+                    std.sys.Stdio.eprintln("outputs: ${s.outputs.choices.len()} open=${s.outputs.open} pinned=${!s.outputs.current.id.is_empty()} width=${s.w} height=${s.h} off=${s.off()} visible=${MacAny.visible()}")
                 }
                 if s.mods.queue_tools && s.right is .Queue {
                     std.sys.Stdio.eprintln("queue: ${s.queue.len()} upcoming, ${s.line_view.count} displayed, ${s.line_view.duplicates} repeats, filtered=${s.line_view.filtered}, history=${s.line_view.history}")

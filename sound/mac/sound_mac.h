@@ -32,6 +32,10 @@ struct sm_speaker_state {
 };
 
 struct sm_speaker *sm_speaker_new(uint64_t room); // a ring for that many frames, and no device
+#ifdef _WIN32
+uint64_t sm_outputs(uint8_t *dst, uint64_t room);
+void sm_speaker_output(struct sm_speaker *s, const uint8_t *id, uint64_t length);
+#endif
 int32_t sm_speaker_connect(struct sm_speaker *s); // to the default device; silent until `play`
 void sm_speaker_free(struct sm_speaker *s);
 uint64_t sm_speaker_write(struct sm_speaker *s, const float *samples, size_t count); // frames taken

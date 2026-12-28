@@ -87,6 +87,8 @@ pub fn Hands.pass(mut h: Hands, mut s: State, library: std.sync.Channel<ToLibrar
             x => { let _ = library.try_send(.Ask(x)) }
         }
     }
+    if s.outputs.scan && chores.try_send(.Outputs) is .Ok(_) { s.outputs.scan = false }
+    if s.outputs.changed && deck.try_send(.Output(s.outputs.current.id.clone())) is .Ok(_) { s.outputs.changed = false }
     let orders = std.mem.replace(mut s.orders, [])
     for o in move orders {
         h.nth += 1

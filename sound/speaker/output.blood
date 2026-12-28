@@ -1,0 +1,36 @@
+namespace sound
+
+/// An empty ID follows the Windows multimedia default. Only opaque IDs select
+/// devices: identical USB headphones can share a friendly name.
+@derive(std.Json)
+pub struct Output { pub id: str = "", pub name: str = "" }
+
+fn parse_outputs(bytes: [u8]) -> Vec<Output> {
+    let found: Vec<Output> = []
+    let start = 0u64
+    let id = ""
+    for i in 0..bytes.len() {
+        if bytes[i] != 0 { continue }
+        let text = std.text.from_utf8_lossy(bytes[start..i])
+        start = i + 1
+        if id.is_empty() {
+            if text.is_empty() { break }
+            id = text
+        } else {
+            if !text.is_empty() { found.push(Output { id: id.clone(), name: text }) }
+            id = ""
+        }
+    }
+    found
+}
+
+pub fn outputs() -> Vec<Output> needs { Mac } {
+    if std.os.target_os() != 2 { return [] }
+    let bytes: Vec<u8> = Vec.filled(65536, 0)
+    let n = Mac.outputs(mut bytes)
+    parse_outputs(bytes[..n])
+}
+
+pub fn Speaker.output(s: Speaker, id: str) needs { Mac } {
+    if std.os.target_os() == 2 { Mac.speaker_output(s.handle, std.bytes.of_str(id)) }
+}
