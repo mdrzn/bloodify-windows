@@ -4,7 +4,10 @@ namespace bloodify
 /// How well `text` answers to `words`: 0 not at all; the start of a word is worth more than its middle.
 pub fn score(text: str, words: Vec<str>) -> u64 {
     if words.is_empty() { return 1 }
-    let t = std.text.lower(text)
+    score_lower(std.text.lower(text), words)
+}
+
+priv fn score_lower(t: str, words: Vec<str>) -> u64 {
     let sum: u64 = 0
     for w in words {
         let at = (try t.find(w)).ok() ?? return 0
@@ -61,18 +64,72 @@ fn commands(s: State) -> Vec<Hit> {
     }
     if s.mods.sleep_end && s.playing != 0 { all.push(Hit { label: if s.play.end_here { "Cancel end timer" } else { "Stop after this track" }, symbol: "pause.fill", msg: .EndAfter(!s.play.end_here) }) }
     if s.mods.bookmarks { all.push(Hit { label: "Bookmarks", symbol: "pin.fill", keys: "Ctrl+5", msg: .Go(.List(BOOKMARKS)) }) }
+    all.push(Hit { label: "Customize", note: "Settings", symbol: "gearshape.fill", msg: .Go(.Customize) })
+    if std.os.target_os() == 2 {
+        all.push(Hit { label: "Audio output", note: "Settings", symbol: "speaker.wave.2.fill", msg: .OutputSettings })
+    }
+    if s.mods.queue_tools { all.push(Hit { label: "Queue history", note: "This session", symbol: "queue", msg: .QueueHistory }) }
     for h in mut all { h.keys = s.key_here(h.keys) }
     all
+}
+
+/// Keep a bounded, stable list of the highest scoring rows. A perfect match
+/// at the end of a large library must beat the first 60 partial matches.
+priv fn matching_tracks(s: State, words: Vec<str>, query: str) -> Vec<(u64,u32)> {
+    let rows: Vec<(u64,u32)> = []
+    for i in 0..s.lib.songs.len() {
+        let song = s.lib.songs.get(i.to_u32())
+        if song.uri.is_empty() || song.name.is_empty() { continue }
+        let title = std.text.lower(song.name)
+        let rank = if title == query { words.len() * 4 + 4 } else { score_lower(title, words) }
+        if rank == 0 && s.mods.quick_find {
+            let fields = std.text.lower("${song.by} ${song.album}")
+            let total = 0u64
+            for w in words {
+                if title.contains(w) { total += 2 }
+                else if fields.contains(w) { total += 1 }
+                else { total = 0; break }
+            }
+            rank = total
+        }
+        if rank == 0 || (rows.len() == 40 && rows[39].0 >= rank) { continue }
+        if rows.len() == 40 { let _ = (try rows.pop()).ok() }
+        let at = rows.len()
+        while at > 0 && rows[at-1].0 < rank { at -= 1 }
+        rows.insert(at, (rank, i.to_u32())) ?? {}
+    }
+    rows
+}
+
+/// m:ss or h:mm:ss, with checked bounds before doing arithmetic.
+fn parse_stamp(text: str) -> Option<u64> {
+    if text.len() < 4 || text.len() > 10 || !text.contains(":") { return .None }
+    let parts = text.split(":")
+    if parts.len() != 2 && parts.len() != 3 { return .None }
+    let seconds = 0u64
+    for i in 0..parts.len() {
+        let part = parts[i]
+        if part.is_empty() || (i != 0 && part.len() != 2) { return .None }
+        for j in 0..part.len() { if part.byte(j) < '0' || part.byte(j) > '9' { return .None } }
+        let n = std.num.parse_u64(part) ?? return .None
+        if i != 0 && n >= 60 { return .None }
+        seconds = seconds * 60 + n
+    }
+    .Some(seconds * 1000)
 }
 
 pub fn State.palette_find(mut s: State, text: str) {
     let .Some(p) = s.palette else { return }
     let adding = p.adding.clone()
     let words = [std.text.lower(w) for w in text.split(" ") if !w.is_empty()]
+    let query = std.text.lower(text.trim())
     let best: Vec<(u64, Hit)> = []
+    if adding.is_empty() && s.mods.quick_find && s.play.song is .Some(song) && parse_stamp(query) is .Some(ms) && ms < s.total() {
+        best.push(((words.len()*4 + 8)*10, Hit { label: "Jump to ${clock(ms)}", note: "Current track", symbol: "play.square", msg: .JumpAt { song, ticket: s.playing, ms } }))
+    }
     if adding.is_empty() {
         for h in commands(s) {
-            let k = score(h.label, words)
+            let k = if std.text.lower(h.label) == query { words.len() * 4 + 4 } else { score(h.label, words) }
             if k > 0 { best.push((k * 10 + 2, h.clone())) }
         }
     }
@@ -80,21 +137,15 @@ pub fn State.palette_find(mut s: State, text: str) {
         // The commands have these two already.
         if adding.is_empty() && (x.uri == LIKED || x.uri == LOCAL) { continue }
         if x.folder || !adding.is_empty() && !x.mine { continue }
-        let k = score(x.name, words)
+        let k = if !query.is_empty() && std.text.lower(x.name) == query { words.len() * 4 + 4 } else { score(x.name, words) }
         if k == 0 { continue }
         let msg: Msg = if adding.is_empty() { .Go(.List(x.uri.clone())) } else { .AddSongs { list: x.uri.clone(), songs: adding.clone() } }
         best.push((k * 10 + 1, Hit { label: x.name.clone(), note: side_note(x), cover: x.cover.clone(), msg }))
     }
-    if adding.is_empty() && text.trim().len() >= 2 {
-        let n: u64 = 0
-        for i in 0..s.lib.songs.len() {
-            let x = s.lib.songs.get(i.to_u32())
-            let k = score(x.name, words)
-            if k > 0 {
-                best.push((k * 10, Hit { label: x.name.clone(), note: x.by.clone(), cover: x.cover.clone(), msg: .PlaySong(i.to_u32()) }))
-                n += 1
-                if n >= 60 { break }
-            }
+    if adding.is_empty() && query.len() >= 2 {
+        for (k, i) in matching_tracks(s, words, query) {
+            let x = s.lib.songs.get(i)
+            best.push((k * 10, Hit { label: x.name.clone(), note: x.by.clone(), cover: x.cover.clone(), msg: .PlaySong(i) }))
         }
     }
     // The order of the lists stays among equals.

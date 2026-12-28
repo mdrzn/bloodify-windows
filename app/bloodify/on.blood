@@ -40,6 +40,18 @@ priv fn State.happen(mut s: State, move m: Msg, mut cmds: ui.Cmds<Msg>) {
     }
     match move m {
         .Nothing | .Tick | .HoverTime(_) => {}
+        .JumpAt { song, ticket, ms } => if s.mods.quick_find && s.playing == ticket && s.play.song == .Some(song) && ms < s.total() {
+            s.seek(ms)
+        }
+        .OutputSettings => if std.os.target_os() == 2 && !s.in_panel {
+            s.go(.Settings)
+            s.scroll_to(0.0)
+            s.show_outputs(true)
+        }
+        .QueueHistory => if s.mods.queue_tools {
+            if !(s.right is .Queue) { s.happen(.Show(.Queue), mut cmds) }
+            s.happen(.QueuePage(true), mut cmds)
+        }
         .Outputs(open) => s.show_outputs(open)
         .Output(id) => s.pick_output(id)
         .MediaUnavailable => {

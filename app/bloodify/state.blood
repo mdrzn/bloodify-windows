@@ -28,6 +28,9 @@ pub enum Spot {
 pub enum Msg {
     Custom(Feature)
     MediaUnavailable
+    JumpAt { song: u32, ticket: u64, ms: u64 }
+    OutputSettings
+    QueueHistory
     Outputs(bool)
     Output(str)
     QueuePage(bool)

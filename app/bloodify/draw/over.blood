@@ -113,7 +113,7 @@ fn draw_palette(mut v: ui.View<Msg>, look: Look, s: State, p: Palette) {
         v.col("in", ui.Box { h: .Fill }) { v =>
             v.row("ask", ui.Box { h: px(60.0), gap: 8.0, align: .Center, pad: ui.Insets.xy(20.0, 0.0) }) { v =>
                 symbol(mut v, s.way(), "i", if p.adding.is_empty() { "command" } else { "text.badge.plus" }, 22.0, 16.0, 2, ink(s.skin().accent))
-                v.field("q", if p.adding.is_empty() { "Play, find, do" } else { "Add ${songs(p.adding.len())} to" }, p.text, ui.FieldSpec { h: px(40.0), style: v.style(ui.Style { bg: .Some(ui.Color.clear()), border_w: 0.0, color: .Some(ink(TEXT)), caret_ink: .Some(ink(s.skin().bright)), pad: in_field(6.0, 40.0, 20.0), font: ui.Font.sized(20.0, MEDIUM) }) }) { move t => .PaletteText(t) }
+                v.field("q", if p.adding.is_empty() { if s.mods.quick_find { "Search songs, artists, albums and commands, or enter a time" } else { "Search commands, playlists and songs" } } else { "Add ${songs(p.adding.len())} to" }, p.text, ui.FieldSpec { h: px(40.0), style: v.style(ui.Style { bg: .Some(ui.Color.clear()), border_w: 0.0, color: .Some(ink(TEXT)), caret_ink: .Some(ink(s.skin().bright)), pad: in_field(6.0, 40.0, 20.0), font: ui.Font.sized(20.0, MEDIUM) }) }) { move t => .PaletteText(t) }
                 v.on_key(.Down, ui.Mods {}, .PaletteMove(true))
                 v.on_key(.Up, ui.Mods {}, .PaletteMove(false))
                 v.on_key(.Enter, ui.Mods {}, .PalettePick(p.at))

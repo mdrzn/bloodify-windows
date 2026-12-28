@@ -1,7 +1,7 @@
 namespace bloodify
 
 const THEMES: u64 = 6
-const CUSTOM_HEIGHT: f32 = 1344.0
+const CUSTOM_HEIGHT: f32 = 1406.0
 const WAVE_OPTIONS_HEIGHT: f32 = 4.0 * 62.0
 struct Skin { name: str, bg: u32, panel: u32, side: u32, tint: u32, accent: u32, bright: u32 }
 
@@ -114,6 +114,7 @@ fn draw_customize(mut v: ui.View<Msg>, look: Look, s: State) {
         option_row(mut v, s, "sleep", "End-of-track timer", "Set it from the tray or the playing track.", s.mods.sleep_end, .SleepEnd)
         option_row(mut v, s, "words", "Lyrics timing", "Adjust each track in the lyrics panel.", s.mods.sync_words, .SyncWords)
         section_label(mut v, s, "library", "Library")
+        option_row(mut v, s, "quick", "Extended search", "Use Ctrl+K for artists, albums or a time like 1:35.", s.mods.quick_find, .QuickFind)
         option_row(mut v, s, "marks", "Local bookmarks", "Right-click to save, Ctrl+5 to open.", s.mods.bookmarks, .Bookmarks)
         option_row(mut v, s, "check", "Check for duplicates", "Check loaded playlist rows before adding.", s.mods.check_add, .CheckAdd)
         option_row(mut v, s, "copy", "Copy selected tracks", "Ctrl+C for links, Ctrl+Shift+C for artist and title.", s.mods.copy_many, .CopyMany)
