@@ -170,8 +170,7 @@ priv fn window_loop(
     let dressed = false
     let compact = false
     let timer_state = 0
-    let watching: u64 = 0
-    let revision: u64 = 0
+    let waves = WaveHistory {}
     let size_before = (mode.w, mode.h)
     let turns: u64 = 0
     let script: u64 = 0
@@ -191,6 +190,14 @@ priv fn window_loop(
         l.pulled = live == 1
         if dressed && !bare {
             let (w, h) = (0.0f64, 0.0f64)
+            if std.os.target_os() == 2 {
+                let frame = MacWindow.frame(if s.integrated() { 1 } else { 0 }, s.w.to_f64(), CAPTION_W.to_f64(), CAPTION_H.to_f64())
+                if frame != s.frame {
+                    s.frame = frame
+                    s.stirs += 1
+                    r.invalidate(ui.app.MAIN)
+                }
+            }
             MacWindow.size(mut w, mut h)
             let (w, h) = ((w / s.zoom.to_f64()).to_f32(), (h / s.zoom.to_f64()).to_f32())
             if w >= 1.0 && (w != s.w || h != s.h) { on(mut s, .Resized { w, h, focused: s.focused, scale: s.scale }, mut ui.Cmds.new<Msg>()) }
@@ -340,7 +347,7 @@ priv fn window_loop(
             }
         }
 
-        if s.overview(ring, chores, mut watching, mut revision) { changed = true }
+        if s.overview(ring, chores, mut waves) { changed = true }
 
         // The song's panel and the lyrics show the line that is sung.
         let verse = if (s.right is .Now | .Lyrics) && s.words is .Timed(vs) && verse_at(vs, s.lyric_time()) is .Some(i) { i + 1 } else { 0 }
@@ -384,6 +391,7 @@ priv fn window_loop(
                 .Copy(x) => MacWindow.copy_text(x)
                 .Folder => MacWindow.folder()
                 .DragWindow => MacWindow.drag(0)
+                .Minimize => if std.os.target_os() == 2 { MacWindow.minimize() }
                 .ZoomWindow => MacWindow.drag(1)
                 .Reveal(x) => MacWindow.reveal(if x.is_empty() { d.visuals } else { x })
                 .Say(_) => {}

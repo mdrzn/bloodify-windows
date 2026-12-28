@@ -614,3 +614,82 @@ test "a click on the waveform seeks once even without dragging" {
     assert r.s.orders.len() == 1 && r.s.play.held is .None
     assert r.s.play.at_ms > 31_000 && r.s.play.at_ms < 34_000
 }
+
+test "the Windows settings label and the collapsed gear open Settings without moving the window" {
+    if std.os.target_os() != 2 { return }
+    let look = a_look()
+    defer look.close()
+    for small in [false, true] {
+        let r = rig(look)
+        r.s.side_small = small
+        r.w.invalidate()
+        let x = if small { SIDE_SMALL * 0.5 } else { r.s.side_w() - 48.0 }
+        r.turn(look, .Move { x, y: 25.0 })
+        r.turn(look, .Down { x, y: 25.0 })
+        r.turn(look, .Up { x, y: 25.0 })
+        assert r.s.place is .Settings && r.s.wishes.is_empty()
+        assert r.s.side_top() == if small { 144.0 } else { 220.0 }
+    }
+}
+
+test "Windows frame actions stay separate from search, pane toggles and playback" {
+    if std.os.target_os() != 2 { return }
+    let look = a_look()
+    defer look.close()
+    let r = rig(look)
+    for panel in [Right.None, Right.Queue] {
+        r.s.right = panel
+        r.s.stirs += 1
+        r.w.invalidate()
+        assert r.s.caption() && r.s.tools_w() + 3.0 * CAPTION_W <= r.s.w - r.s.side_w()
+        let x = r.s.w - 2.5 * CAPTION_W
+        r.turn(look, .Move { x, y: 18.0 })
+        r.turn(look, .Down { x, y: 18.0 })
+        r.turn(look, .Up { x, y: 18.0 })
+        assert r.s.wishes.len() == 1 && r.s.wishes[0] is .Minimize
+        r.s.wishes = []
+        r.turn(look, .Down { x: x + CAPTION_W, y: 18.0 })
+        r.turn(look, .Up { x: x + CAPTION_W, y: 18.0 })
+        assert r.s.wishes.len() == 1 && r.s.wishes[0] is .ZoomWindow
+        assert r.s.orders.is_empty() && !r.s.asking
+        r.s.wishes = []
+    }
+    r.s.frame = 1
+    assert !r.s.caption() && r.s.panel_top() == 0.0
+    r.s.frame = 0
+    r.s.mini = true
+    assert !r.s.integrated()
+    r.s.mini = false
+    r.s.stage = true
+    assert !r.s.integrated()
+}
+
+test "on a restored Windows window the outer scrollbar clears the resize border" {
+    if std.os.target_os() != 2 { return }
+    let look = a_look()
+    defer look.close()
+    let r = rig(look)
+    r.s.right = .None
+    r.s.stirs += 1
+    r.w.invalidate()
+    let x = r.s.w - 15.0
+    let y = r.s.main_h() * 0.7
+    r.turn(look, .Move { x, y })
+    r.turn(look, .Down { x, y })
+    r.turn(look, .Up { x, y })
+    assert r.s.off() > 0.0 && r.s.drag is .None && r.s.sel.is_empty()
+}
+
+test "queue hit testing follows the panel below the Windows title buttons" {
+    if std.os.target_os() != 2 { return }
+    let s = pretend_state()
+    s.right = .Queue
+    let x = s.w - 80.0
+    assert s.panel_top() == CAPTION_H && !s.queue.mine.is_empty()
+    let first = s.queue.mine[0].key
+    assert s.spot_at(x, s.panel_top() + LINE_TOP + 1.0) == .Line(first)
+    assert s.spot_at(x, s.panel_top() + LINE_TOP - 1.0) is .Nothing
+    s.right_scroll = LINE_TOP
+    assert s.spot_at(x, 18.0) is .Nothing
+    assert s.spot_at(x, s.panel_top() + 1.0) == .Line(first)
+}

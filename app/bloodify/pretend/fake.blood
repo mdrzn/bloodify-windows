@@ -14,6 +14,9 @@ pub fn scene(name: str) -> Vec<(u64, Msg)> {
     match name {
         // 5,000 rows go by at 75 a second, for eight seconds.
         "bench" => [(100, .Go(.List(LIKED)))]
+        "bench-playing" => [(100, .Go(.List(LIKED))), (250, .PlaySong(0))]
+        "bench-queue" => [(100, .Go(.List(LIKED))), (250, .PlaySong(0)), (450, .Show(.Queue))]
+        "bench-gear" => [(100, .SideSmall), (250, .Go(.Settings))]
         "bench-eq" => [(100, .Go(.List(LIKED))), (500, .Equalizer)]
         "local-loop" => [(100, .Go(.List(LOCAL))), (200, .Custom(.Wave)), (250, .Custom(.SolidWave)), (300, .Custom(.LoopAB)), (350, .Accent("#72e4b7")), (750, .PlayList { uri: LOCAL, mixed: false }), (1200, .LoopMark), (2050, .LoopMark)]
         "local-end" => [(100, .Go(.List(LOCAL))), (200, .Custom(.SleepEnd)), (700, .PlayList { uri: LOCAL, mixed: false }), (900, .Repeat), (960, .Repeat), (1050, .EndAfter(true)), (1350, .Seek(0.94))]

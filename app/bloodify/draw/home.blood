@@ -69,14 +69,18 @@ fn draw_ask(mut v: ui.View<Msg>, s: State) {
 }
 /// As wide as fits in the middle between the arrows and what stands at the right.
 /// While it is written in on a very narrow page it has the strip for itself.
-fn State.ask_alone(s: State) -> bool { s.main_w() < 420.0 && (s.asking || (s.place is .Search)) }
-fn State.ask_w(s: State) -> f32 { if s.ask_alone() { s.main_w() - 40.0 } else { std.f32.min(s.main_w() - 2.0 * (if s.offline { 190.0 } else { 104.0 }), 540.0) } }
+fn State.tools_w(s: State) -> f32 {
+    std.f32.max(0.0, s.main_w() - if s.caption() && s.right_w() == 0.0 { 3.0 * CAPTION_W } else { 0.0 })
+}
+fn State.ask_alone(s: State) -> bool { s.tools_w() < 300.0 || s.tools_w() < 420.0 && (s.asking || (s.place is .Search)) }
+fn State.offline_label(s: State) -> bool { s.offline && s.tools_w() >= 500.0 }
+fn State.ask_w(s: State) -> f32 { if s.ask_alone() { std.f32.max(s.tools_w() - 40.0, 0.0) } else { std.f32.min(s.tools_w() - 2.0 * (if s.offline_label() { 190.0 } else { 104.0 }), 540.0) } }
 
 /// What was searched before, under the field as long as that is empty. A press beside it takes it away.
 fn draw_asked(mut v: ui.View<Msg>, s: State) {
     unseen(mut v, "beside", "Close", ui.Style { bg: .Some(ui.Color.clear()) }, .Close)
     if s.searches.is_empty() { return }
-    float(mut v, "asked", (s.main_w() - s.ask_w()) * 0.5, TOP_H - 2.0, s.ask_w(), 42.0 + s.searches.len().to_f32() * 40.0) { v =>
+    float(mut v, "asked", (s.tools_w() - s.ask_w()) * 0.5, TOP_H - 2.0, s.ask_w(), 42.0 + s.searches.len().to_f32() * 40.0) { v =>
         v.col("in", ui.Box { h: .Fill, pad: ui.Insets { left: 6.0, top: 10.0, right: 6.0, bottom: 6.0 } }) { v =>
             v.row("t", ui.Box { h: px(26.0), pad: ui.Insets.xy(10.0, 0.0) }) { v => line(mut v, "t", "Searched before", .Fill, type_of(13.0, MEDIUM, FAINT)) }
             for i in 0..s.searches.len() {

@@ -136,11 +136,108 @@ static void cleanup(void) {
     if (picked) { CoTaskMemFree(picked); picked=NULL; }
     if (icon) { DestroyIcon(icon); icon=NULL; }
 }
+// The player uses its existing navigation row for the title. Keep WS_THICKFRAME
+// and WS_SYSMENU so Windows still owns resize, system commands and Snap.
+static int integrated, maxHot, maxPressed;
+static double buttonRatio, heightRatio;
+static void change_frame(void) {
+    SetWindowPos(window,NULL,0,0,0,0,SWP_NOZORDER|SWP_NOACTIVATE|SWP_FRAMECHANGED|SWP_NOMOVE|SWP_NOSIZE);
+}
+int32_t bl_frame(int32_t enable,double width,double button,double height) {
+    if (!window) return 0;
+    // Blood's logical width includes UI zoom as well as monitor DPI.
+    if (width>0) { buttonRatio=button/width; heightRatio=height/width; }
+    if (integrated!=enable) {
+        integrated=enable;
+        maxHot=0;
+        if (!full) change_frame();
+    }
+    return (full?1:0) | (IsZoomed(window)?2:0) | (maxHot?4:0);
+}
+void bl_minimize(void) {
+    if (window) PostMessageW(window,WM_SYSCOMMAND,SC_MINIMIZE,0);
+}
+static LRESULT frame_hit(HWND h,POINT pt) {
+    RECT r;
+    if (!GetClientRect(h,&r)) return HTCLIENT;
+    if (!IsZoomed(h)) {
+        UINT dpi=GetDpiForWindow(h);
+        int edge=GetSystemMetricsForDpi(SM_CXSIZEFRAME,dpi)+GetSystemMetricsForDpi(SM_CXPADDEDBORDER,dpi);
+        int left=pt.x<edge, right=pt.x>=r.right-edge;
+        if (pt.y<edge) return left?HTTOPLEFT:right?HTTOPRIGHT:HTTOP;
+        if (pt.y>=r.bottom-edge) return left?HTBOTTOMLEFT:right?HTBOTTOMRIGHT:HTBOTTOM;
+        if (left || right) return left?HTLEFT:HTRIGHT;
+    }
+    double dx=r.right-pt.x, w=r.right*buttonRatio;
+    if (pt.y>=0 && pt.y<r.right*heightRatio && dx>w && dx<=2*w) return HTMAXBUTTON;
+    return HTCLIENT;
+}
+static void max_hover(int hot) {
+    if (hot==maxHot) return;
+    maxHot=hot;
+    if (hot) {
+        TRACKMOUSEEVENT t={sizeof t,TME_LEAVE|TME_NONCLIENT,window,0};
+        TrackMouseEvent(&t);
+    }
+    bl_wake();
+}
 static LRESULT CALLBACK hook(HWND h,UINT msg,WPARAM wp,LPARAM lp,UINT_PTR id,DWORD_PTR data) {
     (void)data;
     if (trayRestart && msg==trayRestart) { add_tray(); return 0; }
     switch (msg) {
     case SHOW: show(); return 0;
+    case WM_NCCALCSIZE:
+        if (integrated && !full) {
+            // The maximized frame extends beyond the work area on all sides.
+            // Retain Windows' invisible borders and remove only its caption.
+            if (IsZoomed(h)) {
+                RECT *r=(RECT*)lp;
+                RECT outer=*r;
+                DefSubclassProc(h,msg,wp,lp);
+                r->top=outer.top+(r->left-outer.left);
+            }
+            return 0;
+        }
+        break;
+    case WM_NCHITTEST:
+        if (integrated && !full) {
+            POINT pt={(short)LOWORD(lp),(short)HIWORD(lp)};
+            if (ScreenToClient(h,&pt)) return frame_hit(h,pt);
+        }
+        break;
+    case WM_NCMOUSEMOVE:
+        if (integrated && !full) max_hover(wp==HTMAXBUTTON);
+        break;
+    // Let Windows see HTMAXBUTTON for Snap, but track the press against the
+    // drawn button. The system caption would use its own unscaled rectangle.
+    case WM_NCLBUTTONDOWN: case WM_NCLBUTTONDBLCLK:
+        if (integrated && !full && wp==HTMAXBUTTON) {
+            SetCapture(h);
+            maxPressed=GetCapture()==h;
+            return 0;
+        }
+        break;
+    case WM_MOUSEMOVE: case WM_LBUTTONUP:
+        if (maxPressed) {
+            POINT pt={(short)LOWORD(lp),(short)HIWORD(lp)};
+            int inside=integrated && !full && frame_hit(h,pt)==HTMAXBUTTON;
+            if (msg==WM_LBUTTONUP) {
+                maxPressed=0;
+                ReleaseCapture();
+                max_hover(0);
+                if (inside) PostMessageW(h,WM_SYSCOMMAND,IsZoomed(h)?SC_RESTORE:SC_MAXIMIZE,0);
+            } else max_hover(inside);
+            return 0;
+        }
+        if (maxHot) max_hover(0);
+        break;
+    case WM_CAPTURECHANGED: case WM_CANCELMODE:
+        maxPressed=0;
+        max_hover(0);
+        break;
+    case WM_NCMOUSELEAVE:
+        if (!maxPressed) max_hover(0);
+        break;
     case WM_TIMER:
         if (sleepTimer && wp==sleepTimer && GetTickCount64()>=sleepUntil) {
             timer(0); post(5); return 0;
@@ -255,15 +352,17 @@ void bl_fullscreen(void) {
         if (!GetMonitorInfoW(MonitorFromWindow(window,MONITOR_DEFAULTTONEAREST),&m)) return;
         saved.length=sizeof saved;
         GetWindowPlacement(window,&saved);
+        full=1; maxHot=0;
         style=GetWindowLongPtrW(window,GWL_STYLE);
         SetWindowLongPtrW(window,GWL_STYLE,style&~WS_OVERLAPPEDWINDOW);
         SetWindowPos(window,NULL,m.rcMonitor.left,m.rcMonitor.top,m.rcMonitor.right-m.rcMonitor.left,m.rcMonitor.bottom-m.rcMonitor.top,SWP_NOZORDER|SWP_FRAMECHANGED);
     } else {
+        full=0;
         SetWindowLongPtrW(window,GWL_STYLE,style);
         SetWindowPlacement(window,&saved);
-        SetWindowPos(window,NULL,0,0,0,0,SWP_NOZORDER|SWP_NOACTIVATE|SWP_FRAMECHANGED|SWP_NOMOVE|SWP_NOSIZE);
+        change_frame();
     }
-    full=!full;
+    bl_wake();
 }
 void bl_drag(int32_t twice) {
     if (!window || full) return;

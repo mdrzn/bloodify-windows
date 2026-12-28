@@ -3,9 +3,9 @@ namespace bloodify
 
 fn draw_right(mut v: ui.View<Msg>, look: Look, s: State) {
     if s.right_w() == 0.0 { return }
-    v.col("right", ui.Box { w: px(s.right_w()), h: .Fill, style: v.style(ui.Style { bg: .Some(ink(s.skin().panel)), clip_children: true }) }) { v => match s.right {
+    v.col("right", ui.Box { w: px(s.right_w()), h: .Fill, pad: ui.Insets { left: 0.0, right: 0.0, top: s.panel_top(), bottom: 0.0 }, style: v.style(ui.Style { bg: .Some(ink(s.skin().panel)), clip_children: true }) }) { v => match s.right {
         .Queue => draw_queue(mut v, look, s)
-        .Lyrics => draw_words(mut v, look, s, s.right_w(), s.main_h(), 23.0)
+        .Lyrics => draw_words(mut v, look, s, s.right_w(), s.main_h() - s.panel_top(), 23.0)
         .Now => draw_now(mut v, look, s, s.right_w() - 40.0)
         .None => {}
     } }
@@ -83,11 +83,11 @@ fn draw_glimpse(mut v: ui.View<Msg>, look: Look, s: State, vs: Vec<Verse>, song:
 }
 
 fn draw_queue(mut v: ui.View<Msg>, look: Look, s: State) {
-    let h = s.main_h()
+    let h = s.main_h() - s.panel_top()
     let off = std.f32.min(s.right_scroll, s.line_most())
     let goal = if s.drag is .Some(d) && d.live { s.target(d) } else { Target.Nowhere }
     let mine = s.queue.mine.len()
-    v.stack("queue", ui.Box { h: .Fill }) { v =>
+    v.stack("queue", ui.Box { h: .Fill, style: v.style(ui.Style { clip_children: true }) }) { v =>
         // Only what shows is made: the lines have fixed places.
         let rows: f32 = s.line_top(true) - off
         for i in 0..mine {

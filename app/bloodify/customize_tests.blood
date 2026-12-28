@@ -232,3 +232,39 @@ test "local waveform analysis can be cancelled and cannot replace another track"
         assert ring.with({ mut r => r.overview.complete && r.overview.levels.level(0, 4) == 0.0 && r.overview.levels.level(3, 4) > 0.3 })
     }
 }
+
+test "replaying a stream recalls only its measured levels and keeps filling the gaps" {
+    let history = WaveHistory {}
+    let a = history.start(Overview {}, 1, "spotify:track:a", 2048, true)
+    a.write(1, 0, [0.8, 0.8])
+    let b = history.start(move a, 2, "spotify:track:b", 2048, true)
+    assert b.levels.peaks.is_empty()
+    b.write(2, 1024, [1.0, 1.0])
+    let again = history.start(move b, 3, "spotify:track:a", 2048, true)
+    assert again.revision > 0 && again.levels.level(0, 4) > 0.7 && again.levels.level(2, 4) < 0.0
+    again.write(1, 1024, [1.0, 1.0])
+    assert again.levels.level(2, 4) < 0.0
+    again.write(3, 1024, [0.9, 0.9])
+    let repeat = history.start(move again, 4, "spotify:track:a", 2048, true)
+    assert repeat.levels.level(0, 4) > 0.7 && repeat.levels.level(2, 4) > 0.8
+    let changed = history.start(move repeat, 5, "spotify:track:a", 4096, true)
+    assert changed.levels.peaks.is_empty()
+    let off = history.start(move changed, 0, "", 0, false)
+    assert history.recent.is_empty()
+    let reset = history.start(move off, 6, "spotify:track:a", 2048, true)
+    assert reset.levels.peaks.is_empty()
+}
+
+test "wave history is bounded and ignores local files" {
+    let h = WaveHistory {}
+    let w = h.start(Overview {}, 1, "", 16, true)
+    w.write(1, 0, [0.5, 0.5])
+    for i in 2u64..72 {
+        w = h.start(move w, i, "spotify:track:$i", 16, true)
+        if i == 2 { assert h.recent.is_empty() }
+        w.write(i, 0, [0.2, 0.2])
+    }
+    assert h.recent.len() == 64
+    let expired = h.start(move w, 72, "spotify:track:2", 16, true)
+    assert expired.levels.peaks.is_empty()
+}

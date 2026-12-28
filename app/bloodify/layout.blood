@@ -9,6 +9,15 @@ const PAGE_LEAST: f32 = 480.0
 pub const BAR_H: f32 = 88.0
 /// The strip with the search field, and where a page begins under it.
 pub const TOP_H: f32 = 56.0
+pub const CAPTION_W: f32 = 46.0
+pub const CAPTION_H: f32 = 36.0
+
+pub fn State.integrated(s: State) -> bool {
+    std.os.target_os() == 2 && !s.stage && !s.mini && !(s.who is .Out | .Waiting)
+}
+pub fn State.caption(s: State) -> bool { s.integrated() && (s.frame & 1) == 0 }
+pub fn State.panel_top(s: State) -> f32 { if s.caption() && s.right_w() > 0.0 { CAPTION_H } else { 0.0 } }
+
 pub const PAGE_TOP: f32 = 80.0
 /// The bar with a list's name that sticks below the strip once its head has gone by.
 pub const NAME_H: f32 = 64.0
@@ -222,7 +231,7 @@ pub fn State.line_top(s: State, own: bool) -> f32 {
     if own || mine == 0 { LINE_TOP } else { LINE_TOP + mine.to_f32() * LINE_ROW + 44.0 }
 }
 pub fn State.line_most(s: State) -> f32 {
-    std.f32.max(s.line_top(false) + s.queue.rest.len().to_f32() * LINE_ROW + 24.0 - s.main_h(), 0.0)
+    std.f32.max(s.line_top(false) + s.queue.rest.len().to_f32() * LINE_ROW + 24.0 + s.panel_top() - s.main_h(), 0.0)
 }
 
 /// The line of a list at `x`, `y`: of the library, the page or the queue.
@@ -230,9 +239,9 @@ pub fn State.spot_at(s: State, x: f32, y: f32) -> Spot {
     if y >= s.h - BAR_H { return .Nothing }
     if x < s.side_w() { return if s.side_at(x, y) is .Some((k, _)) && k < s.shelf.len() { .Side(s.shelf[k].i) } else { .Nothing } }
     if s.right_w() > 0.0 && x > s.w - s.right_w() {
-        if !(s.right is .Queue) { return .Nothing }
+        if !(s.right is .Queue) || y < s.panel_top() { return .Nothing }
         for (own, those) in [(true, s.queue.mine.clone()), (false, s.queue.rest.clone())] {
-            let z = y + s.right_scroll - s.line_top(own)
+            let z = y - s.panel_top() + s.right_scroll - s.line_top(own)
             if z >= 0.0 && z / LINE_ROW < those.len().to_f32() { return .Line(those[(z / LINE_ROW).to_u64()].key) }
         }
         return .Nothing
@@ -257,7 +266,8 @@ pub fn State.target(s: State, d: Drag) -> Target {
         return .Nowhere
     }
     if (s.right is .Queue) && d.x > s.w - s.right_w() {
-        let y = d.y + s.right_scroll
+        if d.y < s.panel_top() { return .Nowhere }
+        let y = d.y - s.panel_top() + s.right_scroll
         let mine = s.queue.mine.len()
         if y < s.line_top(true) + mine.to_f32() * LINE_ROW + 22.0 || mine == 0 && y < LINE_TOP {
             let i = std.f32.max(y - LINE_TOP + LINE_ROW * 0.5, 0.0) / LINE_ROW

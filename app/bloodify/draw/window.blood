@@ -53,12 +53,38 @@ pub fn draw(mut v: ui.View<Msg>, look: Look, s: State) {
         draw_toasts(mut v, s)
         if s.drag is .Some(d) && d.live { draw_dragged(mut v, s, d) }
         draw_tip(mut v, s)
+        if s.caption() { draw_caption(mut v, s) }
         if s.mini {
             v.key(.Escape, ui.Mods {}, .Mini)
             v.key(.Space, ui.Mods {}, .Toggle)
             v.key(.Right, ui.Mods { cmd: true }, .Next)
             v.key(.Left, ui.Mods { cmd: true }, .Previous)
         } else { keys(mut v, s) }
+    }
+}
+
+/// Keep the window controls outside the memoized panes, including when a menu is open.
+priv fn draw_caption(mut v: ui.View<Msg>, s: State) {
+    let zoomed = (s.frame & 2) != 0
+    v.row("caption", ui.Box { h: px(CAPTION_H), justify: .End, style: v.style(ui.Style { blocks_input: false }) }) { v =>
+        if s.panel_top() > 0.0 {
+            v.rect("drag", ui.Box { w: px(std.f32.max(0.0, s.right_w() - 3.0 * CAPTION_W - 5.0)), h: .Fill, style: v.style(ui.Style { bg: .Some(ui.Color.clear()), blocks_input: true }) })
+            v.on_input { move e => if e.kind is .Down { button: .Left, clicks } { .Send(.Drag(clicks == 2)) } else { .Pass } }
+        }
+        caption_button(mut v, s, "window.min", "Minimize", false, .Minimize)
+        caption_button(mut v, s, if zoomed { "window.restore" } else { "window.max" }, if zoomed { "Restore" } else { "Maximize" }, (s.frame & 4) != 0, .Drag(true))
+        caption_button(mut v, s, "window.close", "Close", false, .Quit)
+    }
+}
+
+priv fn caption_button(mut v: ui.View<Msg>, s: State, name: str, label: str, hot: bool, move action: Msg) {
+    let hover = if name == "window.close" { ink(0xc42b1c) } else { white(0.12) }
+    v.stack(name, ui.Box { w: px(CAPTION_W), h: .Fill }) { v =>
+        unseen(mut v, "hit", label, ui.Style { bg: .Some(if hot { hover } else { ui.Color.clear() }), hover_bg: .Some(hover), pressed_bg: .Some(white(0.20)) }, action)
+        v.row("center", ui.Box { h: .Fill, justify: .Center, align: .Center }) { v =>
+            symbol(mut v, s.way(), "i", name, 22.0, 11.0, 2, ink(if s.focused { TEXT } else { DIM }))
+        }
+        v.decorative()
     }
 }
 

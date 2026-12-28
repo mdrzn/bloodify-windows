@@ -33,6 +33,7 @@ fn Envelope.level(w: Envelope, i: u64, bars: u64) -> f32 {
 
 /// A ticket belongs to a single play. Seeking updates the source position, never the ticket.
 pub struct Overview {
+    pub uri: str = ""
     pub ticket: u64 = 0
     pub frames: u64 = 0
     pub revision: u64 = 0
@@ -72,24 +73,53 @@ fn scan_local(ticket: u64, path: str, ring: std.sync.Mutex<Ring>) needs { sound.
     }
 }
 
-fn State.overview(mut s: State, ring: std.sync.Mutex<Ring>, chores: std.sync.Channel<Chore>, mut watching: u64, mut revision: u64) -> bool {
-    if !s.mods.wave && watching == 0 { return false }
+/// Keep only measured levels, never decoded samples. Each entry holds at most 4 KiB
+/// of peaks. A partial listen can fill more buckets the next time it plays.
+struct WaveHistory {
+    watching: u64 = 0
+    revision: u64 = 0
+    recent: Vec<Overview> = []
+}
+
+fn WaveHistory.start(mut h: WaveHistory, move old: Overview, ticket: u64, uri: str, frames: u64, keep: bool) -> Overview {
+    h.watching = ticket
+    h.revision = 0
+    if !keep { h.recent = [] }
+    else if !old.uri.is_empty() && !old.levels.peaks.is_empty() { h.recent.push(move old) }
+    let next = Overview { ticket, frames, uri: uri.clone() }
+    if !uri.is_empty() && h.recent.find_index({ x => x.uri == uri && x.frames == frames }) is .Some(i) {
+        if (try h.recent.remove(i)).ok() is .Some(x) {
+            next.levels = x.levels.clone()
+            next.revision = 1
+        }
+    }
+    if h.recent.len() > 64 { h.recent.drop_front(1) }
+    next
+}
+
+fn State.overview(mut s: State, ring: std.sync.Mutex<Ring>, chores: std.sync.Channel<Chore>, mut history: WaveHistory) -> bool {
+    let keep = s.mods.wave && s.who is .In { .. }
+    if !keep && !history.recent.is_empty() { history.recent = [] }
+    if !s.mods.wave && history.watching == 0 { return false }
     let duration = if s.song_now() is .Some(x) { x.ms } else { 0 }
     let ticket = if s.mods.wave && duration > 0 && !s.solo.now { s.playing } else { 0 }
-    if watching != ticket {
-        watching = ticket
-        revision = 0
+    let changed = history.watching != ticket
+    if changed {
+        let uri = if keep && ticket != 0 && s.song_now() is .Some(x) && x.uri.starts_with("spotify:track:") { x.uri.clone() } else { "" }
+        let frames = std.num.min(duration, 86_400_000) * 441 / 10
         s.play.wave = Envelope {}
-        ring.with { mut r => r.overview = Overview { ticket, frames: std.num.min(duration, 86_400_000) * 441 / 10 } }
+        ring.with { mut r =>
+            let old = std.mem.replace(mut r.overview, Overview {})
+            r.overview = history.start(move old, ticket, uri, frames, keep)
+        }
         if ticket != 0 && s.song_now() is .Some(x) && x.is_local() {
             let _ = chores.try_send(.Overview { ticket, path: x.uri.replace("file:", "") })
         }
     }
-    if ticket == 0 { return false }
-    let changed = false
+    if ticket == 0 { return changed }
     ring.with { mut r =>
-        if r.overview.revision != revision {
-            revision = r.overview.revision
+        if r.overview.revision != history.revision {
+            history.revision = r.overview.revision
             s.play.wave = r.overview.levels.clone()
             changed = true
         }

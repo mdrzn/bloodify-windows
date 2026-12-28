@@ -113,7 +113,7 @@ fn draw_top(mut v: ui.View<Msg>, look: Look, s: State, off: f32, light: ui.Color
         v.on_input { move e => if e.kind is .Wheel { dy, .. } { .Send(.Scroll(dy)) } else { .Pass } }
     }
     let solid = std.f32.clamp(if list { (off - 10.0) / 50.0 } else { (off - 20.0) / 120.0 * 0.94 }, 0.0, 1.0)
-    v.row("top", ui.Box { h: px(TOP_H), gap: 4.0, align: .Center, pad: ui.Insets.xy(20.0, 0.0), style: v.style(ui.Style { bg: .Some(tint.with_alpha(solid)) }) }) { v =>
+    v.row("top", ui.Box { h: px(TOP_H), gap: 4.0, align: .Center, pad: ui.Insets { left: 20.0, top: 0.0, right: 20.0 + s.main_w() - s.tools_w(), bottom: 0.0 }, style: v.style(ui.Style { bg: .Some(tint.with_alpha(solid)) }) }) { v =>
         if s.ask_alone() {
             draw_ask(mut v, s)
             return
@@ -121,16 +121,16 @@ fn draw_top(mut v: ui.View<Msg>, look: Look, s: State, off: f32, light: ui.Color
         icon(mut v, s.way(), "back", "chevron.left", "Back", 32.0, 15.0, if s.back.is_empty() { 0x4a4143 } else { TEXT }, .Back)
         icon(mut v, s.way(), "on", "chevron.right", "Forward", 32.0, 15.0, if s.ahead.is_empty() { 0x4a4143 } else { TEXT }, .Ahead)
         // In the middle of the page, whatever stands beside it.
-        v.spacer("s", px((s.main_w() - s.ask_w()) * 0.5 - 96.0), px(1.0))
+        v.spacer("s", px((s.tools_w() - s.ask_w()) * 0.5 - 96.0), px(1.0))
         draw_ask(mut v, s)
         v.space()
-        if s.offline {
+        if s.offline_label() {
             v.row("off", ui.Box { w: .Hug, h: px(28.0), gap: 7.0, align: .Center, pad: ui.Insets.xy(12.0, 0.0), style: v.style(ui.Style { corners: .Capsule, bg: .Some(ink(s.skin().accent, 0.22)) }) }) { v =>
                 symbol(mut v, s.way(), "i", "wifi.slash", 14.0, 11.0, 2, ink(s.skin().bright))
                 v.text("t", "Offline", v.style(type_of(14.0, HALF, s.skin().bright)))
             }
         }
-        icon(mut v, s.way(), "cmd", "command", "Commands", 32.0, 13.0, DIM, .Palette)
+        icon(mut v, s.way(), "cmd", "command", "Commands", 32.0, 16.0, DIM, .Palette)
     }
     v.on_input { move e => match e.kind {
         .Down { button: .Left, clicks } => .Send(.Drag(clicks == 2))

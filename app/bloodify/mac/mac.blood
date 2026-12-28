@@ -35,6 +35,8 @@ pub extern service MacWindow {
     fn now(name: [u8], by: [u8], album: [u8], length: f64, at: f64, state: i32) = "bl_now"
     fn art(rgba: [u8], side: u32) = "bl_art"
     fn lights(on: i32) = "bl_lights"
+    fn frame(integrated: i32, width: f64, button: f64, height: f64) -> i32 = "bl_frame"
+    fn minimize() = "bl_minimize"
     fn drag(twice: i32) = "bl_drag"
     fn fullscreen() = "bl_fullscreen"
     fn hide_pointer() = "bl_hide_pointer"

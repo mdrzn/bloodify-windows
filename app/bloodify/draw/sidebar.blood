@@ -63,13 +63,38 @@ fn draw_side_head(mut v: ui.View<Msg>, s: State) {
 
 fn shape_sign(x: Shape) -> str { match x { .Compact => "line.3.horizontal", .List => "list.bullet", .Small => "square.grid.3x3", .Large => "square.grid.2x2" } }
 
+/// Keep the same library origin as on Mac, where the system buttons occupy this space.
+priv fn draw_brand(mut v: ui.View<Msg>, s: State, small: bool) {
+    let active = s.place is .Settings | .Customize
+    let tint = if active { s.skin().bright } else { TEXT }
+    v.row("brand", ui.Box { h: px(46.0), align: .Center, justify: .Center, gap: 6.0, pad: ui.Insets { left: if small { 0.0 } else { 18.0 }, top: 4.0, right: if small { 0.0 } else { 12.0 }, bottom: 0.0 } }) { v =>
+        if small {
+            icon(mut v, s.way(), "settings", "gearshape.fill", "Settings", 38.0, 18.0, tint, .Go(.Settings))
+        } else {
+            draw_drop(mut v, "drop", 23.0)
+            v.text("name", "Bloodify", v.style(type_of(16.0, BOLD, TEXT)))
+            v.space()
+            v.stack("settings", ui.Box { w: px(96.0), h: px(32.0) }) { v =>
+                unseen(mut v, "open", "Settings", ui.Style { radius: 8.0, bg: .Some(if active { ink(s.skin().accent, 0.15) } else { white(0.06) }), hover_bg: .Some(white(0.12)), pressed_bg: .Some(white(0.18)) }, .Go(.Settings))
+                v.row("label", ui.Box { h: .Fill, align: .Center, justify: .Center, gap: 6.0 }) { v =>
+                    symbol(mut v, s.way(), "gear", "gearshape.fill", 18.0, 15.0, 2, ink(tint))
+                    word(mut v, "t", "Settings", type_of(13.0, MEDIUM, tint))
+                }
+                v.decorative()
+            }
+        }
+    }
+    v.on_input { move e => if e.kind is .Down { button: .Left, clicks } { .Send(.Drag(clicks == 2)) } else { .Pass } }
+}
+
 fn draw_sidebar(mut v: ui.View<Msg>, look: Look, s: State) {
     let w = s.side_w()
     let small = w == SIDE_SMALL
     let here = s.place.key()
     v.col("side", ui.Box { w: px(w), h: .Fill, style: v.style(ui.Style { bg: .Some(ink(s.skin().side)) }) }) { v =>
         let extra: f32 = if s.mods.bookmarks { 46.0 } else { 0.0 }
-        v.col("nav", ui.Box { h: px(if small { 96.0 + extra } else { 92.0 + extra }), gap: 2.0, pad: ui.Insets { left: 10.0, top: 46.0, right: 10.0, bottom: 0.0 } }) { v =>
+        if std.os.target_os() == 2 { draw_brand(mut v, s, small) } else { gap(mut v, "lights", 46.0) }
+        v.col("nav", ui.Box { h: px(if small { 50.0 + extra } else { 46.0 + extra }), gap: 2.0, pad: ui.Insets.xy(10.0, 0.0) }) { v =>
             draw_nav(mut v, s.way(), "home", "house.fill", "Home", s.place is .Home, small, .Home)
             if s.mods.bookmarks { draw_nav(mut v, s.way(), "marks", "pin.fill", "Bookmarks", here == BOOKMARKS, small, .List(BOOKMARKS)) }
         }
