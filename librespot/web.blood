@@ -1,8 +1,8 @@
 /// Small helps on top of `Web`.
 namespace librespot
 
-/// How librespot calls itself; Spotify's servers look at it.
-pub const USER_AGENT: str = "Spotify/124200290 OSX/0 (librespot-87687cb)"
+/// Identify the application that sends the request and its playback library.
+pub const USER_AGENT: str = if std.os.target_os() == 2 { "Bloodify/0.1 (Windows; x64; librespot/0.8.0)" } else { "Spotify/124200290 OSX/0 (librespot-87687cb)" }
 
 pub struct Response { pub status: u32, pub body: Vec<u8>, pub retry_after: u64 }
 

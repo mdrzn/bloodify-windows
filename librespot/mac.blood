@@ -76,7 +76,7 @@ pub shareable service Web {
     /// How many milliseconds ago the other side last gave a sign of life; with `ask`, asks for a new one.
     fn silence(h: u64, ask: bool) -> u64;
     fn hang_up(h: u64);
-    /// The version of macOS, "15.2".
+    /// OS version, e.g. "10.0.26100" on Windows or "15.2" on macOS.
     fn os_version() -> str;
 }
 
