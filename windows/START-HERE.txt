@@ -16,10 +16,12 @@ Ctrl+arrows     Previous / next or change volume
 E / L / Q       Equalizer, lyrics or queue
 V / N / F11     Visualizer, switch visual, full screen
 
-Open Settings with Ctrl+, then choose Customize. All extras start off.
+Click Settings above Home or press Ctrl+, then choose Customize.
+The collapsed sidebar shows the gear alone. All extras start off.
 Choose a theme, enter an accent color or turn on the waveform seek bar.
-Streaming fills the waveform as you listen. A flat section still accepts
-clicks and drags. Reset to defaults keeps bookmarks and lyric offsets.
+Streaming fills the waveform as you listen. During this session, replaying
+a track restores its measured levels. You can seek in flat sections too.
+Reset to defaults keeps bookmarks and lyric offsets.
 
 With the matching options enabled
 B               Set loop start, set end, clear loop

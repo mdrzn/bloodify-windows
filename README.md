@@ -1,6 +1,6 @@
 # Bloodify for Windows
 
-[**Download the Windows x64 preview (3.30 MiB)**](https://github.com/mdrzn/bloodify-windows/releases/download/v0.1.0-preview.1/Bloodify-Windows-0.1.0-preview.1-x64.zip) · [Release notes and checksum](https://github.com/mdrzn/bloodify-windows/releases/tag/v0.1.0-preview.1) · [Original Mac app](https://github.com/awesamarth/bloodify)
+[**Download the Windows x64 preview (3.37 MiB)**](https://github.com/mdrzn/bloodify-windows/releases/download/v0.1.0-preview.2/Bloodify-Windows-0.1.0-preview.2-x64.zip) · [Release notes and checksum](https://github.com/mdrzn/bloodify-windows/releases/tag/v0.1.0-preview.2) · [Original Mac app](https://github.com/awesamarth/bloodify)
 
 This is an independent Windows port of [Samarth’s Bloodify](https://github.com/awesamarth/bloodify/tree/6ea7aed1316502c939a04c16e67d385d08872a8b), a Spotify player written in [Blood](https://github.com/anomalyco/blood). The interface runs on Direct3D 12 and DirectWrite. Audio goes to your Windows output device through WASAPI.
 
@@ -22,6 +22,8 @@ Press **Ctrl+M** to keep a small player above your other windows. Press **Esc** 
 
 <img src="docs/windows-mini.png" alt="Floating mini player with cover art, title and transport buttons" width="492">
 
+Drag the Bloodify name or the empty space beside Search to move the window. Double-click either area to maximize or restore it.
+
 The library, playlist and queue have their own draggable scrollbars. Drag a bar to scroll, or drag a track by its row to move it. **Ctrl+K** searches commands, playlists and songs. **Ctrl+F** narrows the current list.
 
 The built-in player includes a ten-band equalizer, lyrics when available, and four Windows visualizers driven by the audio spectrum and waveform. Press **V** to open the visualizer and **N** to cycle through Orbit, Trace, Columns and Bloom.
@@ -30,9 +32,9 @@ The built-in player includes a ten-band equalizer, lyrics when available, and fo
 
 *These screenshots were rendered by the Windows build with Bloodify’s fictional library.*
 
-## Customization on this branch
+## Customization
 
-These options are in the source build after preview 1. Press **Ctrl+,** to open Settings and choose **Customize**. Everything starts off, including on an upgrade. **Reset to defaults** restores the original player and keeps your local bookmarks and lyric timings.
+Click **Settings** above Home, then choose **Customize**. A collapsed sidebar shows the gear alone. **Ctrl+,** opens Settings from the keyboard. All optional features start off, including when you upgrade from Preview 1. **Reset to defaults** restores the original player and keeps your local bookmarks and lyric timings.
 
 ![Windows customization page with the Mocha theme](docs/windows-customize.png)
 
@@ -45,7 +47,9 @@ These options are in the source build after preview 1. Press **Ctrl+,** to open 
 
 ![Waveform and seek position for a local stereo test file](docs/windows-wave.png)
 
-The waveform uses actual audio levels. For local tracks up to an hour long, a background worker scans the whole file. For longer files and built-in Spotify playback, the player fills the waveform as it plays. Unmeasured regions stay flat and seekable. Soloist supplies no audio levels, so its timeline stays flat. The overview lives in memory for the current play and does not request another stream.
+The waveform uses actual audio levels. For local tracks up to an hour long, a background worker scans the whole file. For longer files and built-in Spotify playback, the player fills the waveform as you listen. Unmeasured regions stay flat and seekable. Soloist supplies no audio levels, so its timeline stays flat.
+
+When you replay a Spotify track, Bloodify immediately shows the parts it measured earlier and keeps filling the gaps. It remembers levels for up to 64 recent tracks in memory. Turning the waveform off, signing out or quitting clears them. This feature makes no additional audio requests.
 
 ### Library
 
@@ -83,15 +87,15 @@ These are native Windows features inspired by [Spotifast](https://spotifast.rock
 
 ## Measurements
 
-| Windows x64 preview 1 | Result |
+| Windows x64 preview 2 | Result |
 | --- | ---: |
-| Portable ZIP including fonts, notices and optional setup helper | 3.30 MiB |
-| Bloodify.exe | 6.26 MiB |
-| App startup to window initialization, median | 261 ms |
-| Fastest and slowest window initialization | 194–306 ms |
-| Working set at 2.2 seconds, median | 128 MiB |
+| Portable ZIP including fonts, notices and optional setup helper | 3.37 MiB |
+| Bloodify.exe | 6.38 MiB |
+| App startup to window initialization, median | 209 ms |
+| Fastest and slowest window initialization | 198–295 ms |
+| Working set at 2.2 seconds, median | 130.5 MiB |
 
-Measured on an Intel Core i7-14700 running Windows 11 x64. The [measurement script](windows/measure.ps1) runs Bloodify’s offline test entry point in release mode. It uses a real hidden 1280 × 820 window, a fresh state folder for each process and a fictional library of 5,000 songs. The table covers [ten runs](windows/measurements.csv) after one warm-up.
+Measured on an Intel Core i7-14700 running Windows 11 x64. The [measurement script](windows/measure.ps1) runs Bloodify’s offline test entry point in release mode. It uses a hidden window initially sized to 1280 × 820 logical units, a fresh state folder for each process and a fictional library of 5,000 songs. The table covers [ten runs](windows/measurements.csv) after one warm-up.
 
 The startup clock begins inside the application and stops after the window and fonts are initialized. Process creation, Spotify login, network requests and time to first audio are outside that measurement. The memory sample includes the Windows UI and the offline library with playback stopped. Live results vary with artwork, screen resolution and the size of your library.
 
