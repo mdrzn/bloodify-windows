@@ -1,0 +1,56 @@
+namespace bloodify
+
+fn draw_queue_tools(mut v: ui.View<Msg>, s: State) {
+    let history = s.line_view.history
+    v.col("tools", ui.Box { h: px(QUEUE_TOOLS_HEIGHT), pad: ui.Insets.xy(16.0, 0.0) }) { v =>
+        v.row("tabs", ui.Box { h: px(48.0), align: .Center, gap: 5.0 }) { v =>
+            for past in [false, true] {
+                let active = history == past
+                v.button_box(if past { "history" } else { "next" }, if past { "History" } else { "Up next" }, .Hug, px(30.0), v.style(ui.Style {
+                    corners: .Capsule, pad: ui.Insets.xy(13.0, 0.0), font: ui.Font.sized(14.5, HALF),
+                    color: .Some(ink(if active { BACK } else { DIM })),
+                    bg: .Some(if active { ink(s.skin().bright) } else { ui.Color.clear() }),
+                    hover_bg: .Some(if active { ink(s.skin().bright) } else { white(0.10) })
+                }), .QueuePage(past))
+            }
+            v.space()
+            icon(mut v, s.way(), "close", "xmark", "Close queue", 30.0, 13.0, DIM, .Show(.Queue))
+        }
+        v.row("search", ui.Box { h: px(36.0), gap: 4.0, align: .Center }) { v =>
+            field(mut v, s.way(), "find", if history { "Search recent tracks" } else { "Search this queue" }, s.line_view.text, 0.0, "magnifyingglass") { move t => .QueueFind(t) }
+            if !s.line_view.text.is_empty() { icon(mut v, s.way(), "clear", "xmark", "Clear search", 26.0, 12.0, DIM, .QueueFind("")) }
+        }
+        v.row("status", ui.Box { h: px(36.0), gap: 6.0, align: .Center }) { v =>
+            let n = s.line_view.count
+            let time = s.line_view.seconds
+            let duration = if time >= 60 { length(time * 1000) } else { clock(time * 1000) }
+            let label = if n == 0 { if s.line_view.filtered { "No matches" } else if history { "No recent tracks" } else { "Queue empty" } } else if s.right_w() < 370.0 && s.line_view.undo is .Some(_) && s.line_view.duplicates > 0 { songs(n) } else if history && !s.line_view.filtered { "This session · ${songs(n)}" } else { "${songs(n)} · $duration" }
+            line(mut v, "summary", label, .Fill, type_of(13.5, MEDIUM, DIM))
+            if !history && s.line_view.undo is .Some(_) {
+                words_button(mut v, "undo", "Undo", type_of(14.0, HALF, s.skin().bright), .QueueUndo)
+            }
+            if !s.queue_subset() && s.line_view.duplicates > 0 {
+                words_button(mut v, "dedupe", "Remove repeats", type_of(13.5, HALF, s.skin().bright), .QueueDedupe)
+            }
+        }
+    }
+}
+
+fn draw_queue_subset(mut v: ui.View<Msg>, look: Look, s: State) {
+    let h = s.main_h() - s.queue_top()
+    let off = std.f32.min(s.right_scroll, s.line_most())
+    let first = (off / LINE_ROW).to_u64()
+    v.stack("matches", ui.Box { h: .Fill, style: v.style(ui.Style { clip_children: true }) }) { v =>
+        if s.line_view.matches.is_empty() {
+            v.col("empty", ui.Box { h: .Fill, gap: 12.0, align: .Center, justify: .Center }) { v =>
+                symbol(mut v, s.way(), "icon", if s.line_view.filtered { "magnifyingglass" } else { "queue" }, 46.0, 30.0, 2, ink(FAINT))
+                line(mut v, "hint", if s.line_view.filtered { "Try another title or artist" } else { "Previous tracks appear here" }, .Hug, type_of(15.0, MEDIUM, DIM))
+            }
+        } else {
+            for i in first..std.num.min(first + (h / LINE_ROW).to_u64() + 2, s.line_view.matches.len()) {
+                draw_line(mut v, look, s, s.line_view.matches[i], i.to_f32() * LINE_ROW - off, .Nowhere)
+            }
+        }
+    }
+    v.on_input { move e => list_input(e, s, .RightScroll(wheel_of(e))) }
+}

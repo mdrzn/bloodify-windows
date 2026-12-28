@@ -11,6 +11,7 @@ pub fn on(mut s: State, move m: Msg, mut cmds: ui.Cmds<Msg>) {
 
 /// Lines the library up anew when something of it has changed.
 pub fn State.shelve(mut s: State) {
+    s.refresh_line()
     let key = s.lib.rev * 1000 + s.browse_rev % 1000
     if s.shelf_of == key { return }
     s.shelf_of = key
@@ -39,6 +40,19 @@ priv fn State.happen(mut s: State, move m: Msg, mut cmds: ui.Cmds<Msg>) {
     }
     match move m {
         .Nothing | .Tick | .HoverTime(_) => {}
+        .QueuePage(history) => if s.mods.queue_tools {
+            s.line_view.history = history
+            s.line_view.ready = false
+            s.line_view.text = ""
+            s.right_scroll = 0.0
+        }
+        .QueueFind(t) => if s.mods.queue_tools {
+            s.line_view.text = t
+            s.line_view.ready = false
+            s.right_scroll = 0.0
+        }
+        .QueueUndo => s.undo_line()
+        .QueueDedupe => s.dedupe_queue(mut cmds)
         .Custom(f) => {
             s.customize(f)
             if s.place is .Customize { s.scroll_to(s.off()) }
@@ -383,6 +397,7 @@ priv fn State.happen(mut s: State, move m: Msg, mut cmds: ui.Cmds<Msg>) {
             if s.side_menu { s.side_menu = false } else if s.menu is .Some(_) || s.palette is .Some(_) || s.dialog is .Some(_) || s.adder is .Some(_) { s.close_all() }
             else if s.solo.open { s.solo_on_(.SoloClose, mut cmds) }
             else if s.halt is .Some(_) { s.halt = .None }
+            else if s.mods.queue_tools && s.right is .Queue && !s.line_view.text.is_empty() { s.happen(.QueueFind(""), mut cmds) }
             else if s.side_find { s.happen(.SideFind(false), mut cmds) }
             else if s.eq_open { s.eq_open = false }
             else if s.stage { if s.stage_settings { s.stage_settings = false } else { s.stage = false } }
@@ -412,6 +427,7 @@ priv fn State.happen(mut s: State, move m: Msg, mut cmds: ui.Cmds<Msg>) {
         .NewListOf(which) => s.ask_name(which, mut cmds)
         .AddSongs { list, songs: which } => s.add_to(list, which, mut cmds)
         .PlaySong(n) => {
+            if n.to_u64() >= s.lib.songs.len() || s.lib.songs.get(n).uri.is_empty() { return }
             s.queue.start("", "", [n], .Some(0))
             if s.queue.now is .Some(e) { s.start(e, mut cmds) }
         }
@@ -444,7 +460,7 @@ priv fn State.happen(mut s: State, move m: Msg, mut cmds: ui.Cmds<Msg>) {
             s.asks.push(.SignOut)
         }
         .Hush(id) => s.toasts.retain { t => t.id != id }
-        .Line(key) => if s.queue.jump(key) is .Some(e) { s.start(e, mut cmds) }
+        .Line(key) => s.visit_line(key, mut cmds)
         .SignIn => {
             s.no_entry = ""
             s.guest = false
@@ -612,7 +628,7 @@ priv fn State.find(mut s: State) {
 // Playing
 
 /// Puts an entry of the queue into the player.
-priv fn State.start(mut s: State, e: Entry, mut cmds: ui.Cmds<Msg>) {
+fn State.start(mut s: State, e: Entry, mut cmds: ui.Cmds<Msg>) {
     let song = s.lib.songs.get(e.song)
     if !song.blocked.is_empty() {
         let why = "${song.name}: ${song.blocked}"
@@ -825,7 +841,9 @@ priv fn State.things(s: State, on: Spot) -> Drag {
         .Line(key) => {
             for e in s.queue.mine { if e.key == key { d.songs.push(e.song) } }
             for e in s.queue.rest { if e.key == key { d.songs.push(e.song) } }
-            d.keys.push(key)
+            if s.mods.queue_tools && s.line_view.history {
+                for e in s.queue.past { if e.key == key { d.songs.push(e.song) } }
+            } else { d.keys.push(key) }
         }
         .Side(i) => if i < s.lib.side.len() { d.list = s.lib.side[i].uri.clone() }
         .Card(uri) => d.list = uri.clone()
@@ -920,19 +938,21 @@ priv fn State.drop(mut s: State, d: Drag, mut cmds: ui.Cmds<Msg>) {
             } else { s.add_at(list, d.songs, mark, mut cmds) }
         }
         .Line(key) => {
+            s.edit_line()
             if d.keys.is_empty() {
                 let first = s.queue.key + 1
                 s.queue.add(d.songs)
                 s.queue.move_to([k for k in first..=s.queue.key], .Some(key))
             } else { s.queue.move_to(d.keys, .Some(key)) }
-            s.prepare()
+            s.commit_line()
         }
         .LineEnd => {
+            s.edit_line()
             if d.keys.is_empty() {
                 s.queue.add(d.songs)
                 s.say("Added to the queue", .Plain, mut cmds)
             } else { s.queue.move_to(d.keys, .None) }
-            s.prepare()
+            s.commit_line()
         }
     }
 }
@@ -963,7 +983,7 @@ priv fn State.open(mut s: State, on: Spot, mut cmds: ui.Cmds<Msg>) {
             if s.place is .Search { s.remember_search() }
             s.go(.List(uri.clone()))
         }
-        .Line(key) => if s.queue.jump(key) is .Some(e) { s.start(e, mut cmds) }
+        .Line(key) => s.visit_line(key, mut cmds)
         .Now | .Nothing => {}
     }
 }
@@ -1052,7 +1072,7 @@ priv fn State.right_click(mut s: State, move on: Spot, x: f32, y: f32) {
             items.push(Choice { label: "Play next", symbol: "text.line.first.and.arrowtriangle.forward", act: .PlayNext })
             items.push(Choice { label: "Add to queue", symbol: "text.append", act: .InLine })
         }
-        if on is .Line(_) { items.push(Choice { label: "Remove from queue", symbol: "xmark", act: .Unline }) }
+        if on is .Line(_) && !(s.mods.queue_tools && s.line_view.history) { items.push(Choice { label: "Remove from queue", symbol: "xmark", act: .Unline }) }
         if d.songs.len() == 1 && !local {
             let names = one.by.split(", ")
             let several = one.by_uris.len() > 1 && names.len() == one.by_uris.len()
@@ -1089,18 +1109,25 @@ priv fn State.act(mut s: State, a: Act, mut cmds: ui.Cmds<Msg>) {
         .Play => s.play_list(m.uri, .None, false, mut cmds)
         .PlayMixed => s.play_list(m.uri, .None, true, mut cmds)
         .PlayNext => {
+            s.edit_line()
+            // Promote the existing occurrence rather than adding it twice.
+            if m.on is .Line(key) && !(s.mods.queue_tools && s.line_view.history) {
+                s.queue.remove([key])
+            }
             s.queue.play_next(m.songs)
-            s.prepare()
+            s.commit_line()
             s.say(if m.songs.len() == 1 { "Plays next" } else { "${songs(m.songs.len())} play next" }, .Plain, mut cmds)
         }
         .InLine => {
+            s.edit_line()
             s.queue.add(m.songs)
-            s.prepare()
+            s.commit_line()
             s.say("Added to the queue", .Plain, mut cmds)
         }
         .Unline => {
+            s.edit_line()
             if m.on is .Line(key) { s.queue.remove([key]) } else { s.queue.clear() }
-            s.prepare()
+            s.commit_line()
         }
         .Pin => if s.lib.side.find_index({ x => x.uri == m.uri }) is .Some(i) {
             let had = s.lib.side[i].pinned > 0

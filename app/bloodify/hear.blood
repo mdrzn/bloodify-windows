@@ -38,6 +38,7 @@ priv fn State.learn(mut s: State, move n: News, mut cmds: ui.Cmds<Msg>) {
             s.orders.push(.Stop)
             s.play = Play {}
             s.queue = Queue {}
+            s.line_view = QueueTools {}
             s.lib = Library {}
             s.side_here([])
             s.home = []
@@ -185,6 +186,7 @@ fn State.waited(mut s: State) {
 }
 
 pub fn State.told(mut s: State, t: Told, mut cmds: ui.Cmds<Msg>) {
+    defer s.refresh_line()
     s.stirs += 1
     match t {
         .Started { ticket, ms } => if ticket == s.playing {

@@ -49,6 +49,10 @@ priv fn State.songs_used(s: State, mut out: Set<u32>) {
     let q = s.queue
     for es in [q.mine.view_of(), q.rest.view_of(), q.past.view_of()] { for e in es { out.insert(e.song) } }
     if q.now is .Some(e) { out.insert(e.song) }
+    if s.line_view.undo is .Some(u) {
+        for e in u.mine { out.insert(e.song) }
+        for e in u.rest { out.insert(e.song) }
+    }
     for ds in [s.undos.view_of(), s.redos.view_of()] { for d in ds { d.back.songs(mut out) } }
     if s.play.song is .Some(n) { out.insert(n) }
     if s.words_of is .Some(n) { out.insert(n) }

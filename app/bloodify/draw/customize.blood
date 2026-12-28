@@ -1,7 +1,7 @@
 namespace bloodify
 
 const THEMES: u64 = 6
-const CUSTOM_HEIGHT: f32 = 1282.0
+const CUSTOM_HEIGHT: f32 = 1344.0
 const WAVE_OPTIONS_HEIGHT: f32 = 4.0 * 62.0
 struct Skin { name: str, bg: u32, panel: u32, side: u32, tint: u32, accent: u32, bright: u32 }
 
@@ -106,6 +106,7 @@ fn draw_customize(mut v: ui.View<Msg>, look: Look, s: State) {
             option_row(mut v, s, "contrast", "Waveform contrast", "Make quiet passages easier to spot.", s.mods.wave_contrast, .WaveContrast)
             option_row(mut v, s, "remaining", "Time remaining", "Click the time on the right to switch back and forth.", s.mods.wave_remaining, .WaveRemaining)
         }
+        option_row(mut v, s, "queue", "Queue tools", "Press Q for search, recent tracks and duplicate removal.", s.mods.queue_tools, .QueueTools)
         option_row(mut v, s, "loop", "A–B loop", "Press B for start, end and clear.", s.mods.loop_ab, .LoopAB)
         option_row(mut v, s, "sleep", "End-of-track timer", "Set it from the tray or the playing track.", s.mods.sleep_end, .SleepEnd)
         option_row(mut v, s, "words", "Lyrics timing", "Adjust each track in the lyrics panel.", s.mods.sync_words, .SyncWords)

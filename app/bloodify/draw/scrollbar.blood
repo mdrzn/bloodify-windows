@@ -20,7 +20,7 @@ fn State.bar(s: State, pane: ScrollPane) -> ScrollBar {
     let (begin, offset, limit) = match pane {
         .Page => (s.over_h(), s.off(), s.most())
         .Library => (s.side_top(), s.side_scroll, s.side_most())
-        .Queue => (TOP_H + s.panel_top(), s.right_scroll, s.line_most())
+        .Queue => (if s.mods.queue_tools { s.queue_top() } else { TOP_H + s.panel_top() }, s.right_scroll, s.line_most())
     }
     let top = if s.scrolling is .Some(g) && g.pane == pane { g.top } else { begin + 4.0 }
     let h = std.f32.max(1.0, s.main_h() - top - 4.0)

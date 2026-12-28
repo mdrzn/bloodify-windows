@@ -4,6 +4,7 @@ priv fn queue_state() -> State {
     let s = State {}
     for i in 0u64..11 { let _ = s.lib.songs.put(Song { uri: "file:track-$i.wav", name: "Track $i", ms: (i+1)*1000 }) }
     s.queue.start("list:1", "List", [0,1,2,3,4,5,6], .Some(1))
+    s.play = Play { song: .Some(1) }
     s
 }
 
@@ -111,4 +112,98 @@ test "a malformed saved row falls back to the original playlist" {
     let t = State {}
     t.restore(x)
     assert order_of_queue(t) == order_of_queue(s)
+}
+
+test "the queue panel filters by words, resolves keys and drops the search on a tab change" {
+    let s = queue_state()
+    let c = ui.Cmds.new<Msg>()
+    s.w = 1420.0
+    s.h = 808.0
+    s.right = .Queue
+    s.queue.add([9,7])
+    on(mut s, .Custom(.QueueTools), mut c)
+    assert s.line_view.count == 7 && s.line_view.seconds == 43
+    on(mut s, .QueueFind("  7 TRaCk  "), mut c)
+    assert s.line_view.count == 1 && s.line_view.matches[0].song == 7
+    let row = s.queue.mine[1].key
+    assert s.spot_at(s.w - 60.0, s.queue_top() - 1.0) is .Nothing
+    assert s.spot_at(s.w - 60.0, s.queue_top() + 8.0) == .Line(row)
+    assert s.spot_at(s.w - 60.0, s.queue_top() + LINE_ROW + 8.0) is .Nothing
+    on(mut s, .QueuePage(true), mut c)
+    assert !s.line_view.filtered && s.line_view.count == 0 && s.line_view.text.is_empty()
+}
+
+test "queue cleanup keeps the earliest selection, supports undo and leaves the playlist untouched" {
+    let s = queue_state()
+    s.right = .Queue
+    s.queue.add([4,8,4,8])
+    let c = ui.Cmds.new<Msg>()
+    let original = order_of_queue(s)
+    let context = s.queue.context.clone()
+    let library_rev = s.lib.rev
+    let key = s.queue.mine[0].key
+    on(mut s, .Custom(.QueueTools), mut c)
+    assert s.line_view.duplicates == 3
+    on(mut s, .QueueDedupe, mut c)
+    assert s.line_view.duplicates == 0 && s.line_view.undo is .Some(_)
+    assert s.queue.mine.len() == 2 && s.queue.mine[0].key == key
+    assert s.queue.rest.len() == 4 && s.queue.context == context
+    assert s.ready is .Some((_, entry)) && entry == key
+    on(mut s, .QueueUndo, mut c)
+    assert order_of_queue(s) == original && s.line_view.undo is .None
+    assert s.queue.context == context && s.lib.rev == library_rev
+}
+
+test "play next moves the selected occurrence and playback invalidates an old undo" {
+    let s = queue_state()
+    s.right = .Queue
+    let c = ui.Cmds.new<Msg>()
+    on(mut s, .Custom(.QueueTools), mut c)
+    let e = s.queue.rest[3]
+    on(mut s, .RightClick { on: .Line(e.key), x: 700.0, y: 200.0 }, mut c)
+    on(mut s, .Act(.PlayNext), mut c)
+    assert s.queue.len() == 5 && s.queue.mine.len() == 1 && s.queue.mine[0].song == e.song
+    assert s.line_view.undo is .Some(_)
+    on(mut s, .Next, mut c)
+    assert s.line_view.undo is .None
+    let after = order_of_queue(s)
+    on(mut s, .QueueUndo, mut c)
+    assert order_of_queue(s) == after
+}
+
+test "session history plays a track without replacing the upcoming list" {
+    let s = queue_state()
+    s.right = .Queue
+    let c = ui.Cmds.new<Msg>()
+    on(mut s, .Custom(.QueueTools), mut c)
+    on(mut s, .Next, mut c)
+    on(mut s, .Next, mut c)
+    on(mut s, .QueuePage(true), mut c)
+    assert s.line_view.count == 2 && s.line_view.matches[0].song == 2
+    let past = s.line_view.matches[1]
+    let remaining = s.queue.rest.clone()
+    on(mut s, .Line(past.key), mut c)
+    assert s.play.song == .Some(1) && s.queue.rest == remaining
+    let restored = saved_roundtrip(s)
+    assert restored.queue.past.is_empty()
+    on(mut s, .Custom(.Reset), mut c)
+    assert !s.mods.queue_tools && !s.line_view.ready && s.line_view.matches.is_empty()
+}
+
+test "an outdated selection after startup or sign out cannot start an invalid track" {
+    let s = State {}
+    on(mut s, .PlaySong(0), mut ui.Cmds.new<Msg>())
+    assert s.queue.now is .None && s.orders.is_empty()
+}
+
+test "queue tools upgrade disabled and can be reset" {
+    let c = std.json.decode<Custom>("{\"wave\":true}")?
+    assert !c.queue_tools
+    let s = queue_state()
+    s.right = .Queue
+    s.customize(.QueueTools)
+    let restored = saved_roundtrip(s)
+    assert restored.mods.queue_tools
+    on(mut restored, .Custom(.Reset), mut ui.Cmds.new<Msg>())
+    assert !restored.mods.queue_tools
 }

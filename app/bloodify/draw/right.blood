@@ -83,20 +83,23 @@ fn draw_glimpse(mut v: ui.View<Msg>, look: Look, s: State, vs: Vec<Verse>, song:
 }
 
 fn draw_queue(mut v: ui.View<Msg>, look: Look, s: State) {
-    let h = s.main_h() - s.panel_top()
+    if s.mods.queue_tools { draw_queue_tools(mut v, s) }
+    if s.queue_subset() { draw_queue_subset(mut v, look, s); return }
+    let h = s.main_h() - s.queue_top()
     let off = std.f32.min(s.right_scroll, s.line_most())
     let goal = if s.drag is .Some(d) && d.live { s.target(d) } else { Target.Nowhere }
     let mine = s.queue.mine.len()
     v.stack("queue", ui.Box { h: .Fill, style: v.style(ui.Style { clip_children: true }) }) { v =>
         // Only what shows is made: the lines have fixed places.
         let rows: f32 = s.line_top(true) - off
-        for i in 0..mine {
+        let start = if rows < 0.0 { ((0.0 - rows) / LINE_ROW).to_u64() } else { 0 }
+        for i in std.num.min(start, mine)..std.num.min(start + (h / LINE_ROW).to_u64() + 2, mine) {
             let y = rows + i.to_f32() * LINE_ROW
             if y > 0.0 - LINE_ROW && y < h { draw_line(mut v, look, s, s.queue.mine[i], y, goal) }
         }
         let top = s.line_top(false) - off
         let first = if top < 0.0 { ((0.0 - top) / LINE_ROW).to_u64() } else { 0 }
-        for i in first..std.num.min(first + (h / LINE_ROW).to_u64() + 2, s.queue.rest.len()) {
+        for i in std.num.min(first, s.queue.rest.len())..std.num.min(first + (h / LINE_ROW).to_u64() + 2, s.queue.rest.len()) {
             draw_line(mut v, look, s, s.queue.rest[i], top + i.to_f32() * LINE_ROW, goal)
         }
         v.col("heads", ui.Box { h: .Fill, pad: ui.Insets { left: 20.0, top: 0.0, right: 12.0, bottom: 0.0 } }) { v =>
@@ -157,7 +160,7 @@ fn draw_line(mut v: ui.View<Msg>, look: Look, s: State, e: Entry, y: f32, goal: 
                 line(mut v, "t", song.name, .Fill, type_of(14.5, REGULAR, TEXT))
                 line(mut v, "b", song.by, .Fill, type_of(14.0, REGULAR, DIM))
             }
-            if hot { symbol(mut v, s.way(), "g", "line.3.horizontal", 24.0, 12.0, 2, ink(FAINT)) } else { v.text_box("l", clock(song.ms), px(40.0), px(19.0), v.style(ui.Style { color: .Some(ink(FAINT)), font: ui.Font.aligned(13.0, DIGITS, .Right) })) }
+            if hot { symbol(mut v, s.way(), "g", if s.queue_subset() { "play.fill" } else { "line.3.horizontal" }, 24.0, 12.0, 2, ink(FAINT)) } else { v.text_box("l", clock(song.ms), px(40.0), px(19.0), v.style(ui.Style { color: .Some(ink(FAINT)), font: ui.Font.aligned(13.0, DIGITS, .Right) })) }
         }
     }
 }

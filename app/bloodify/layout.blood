@@ -231,7 +231,8 @@ pub fn State.line_top(s: State, own: bool) -> f32 {
     if own || mine == 0 { LINE_TOP } else { LINE_TOP + mine.to_f32() * LINE_ROW + 44.0 }
 }
 pub fn State.line_most(s: State) -> f32 {
-    std.f32.max(s.line_top(false) + s.queue.rest.len().to_f32() * LINE_ROW + 24.0 + s.panel_top() - s.main_h(), 0.0)
+    let body = if s.queue_subset() { s.line_view.matches.len().to_f32() * LINE_ROW } else { s.line_top(false) + s.queue.rest.len().to_f32() * LINE_ROW }
+    std.f32.max(body + 24.0 + s.queue_top() - s.main_h(), 0.0)
 }
 
 /// The line of a list at `x`, `y`: of the library, the page or the queue.
@@ -239,10 +240,18 @@ pub fn State.spot_at(s: State, x: f32, y: f32) -> Spot {
     if y >= s.h - BAR_H { return .Nothing }
     if x < s.side_w() { return if s.side_at(x, y) is .Some((k, _)) && k < s.shelf.len() { .Side(s.shelf[k].i) } else { .Nothing } }
     if s.right_w() > 0.0 && x > s.w - s.right_w() {
-        if !(s.right is .Queue) || y < s.panel_top() { return .Nothing }
-        for (own, those) in [(true, s.queue.mine.clone()), (false, s.queue.rest.clone())] {
-            let z = y - s.panel_top() + s.right_scroll - s.line_top(own)
-            if z >= 0.0 && z / LINE_ROW < those.len().to_f32() { return .Line(those[(z / LINE_ROW).to_u64()].key) }
+        if !(s.right is .Queue) || y < s.queue_top() { return .Nothing }
+        let row = y - s.queue_top() + std.f32.min(s.right_scroll, s.line_most())
+        if s.queue_subset() {
+            let at = (row / LINE_ROW).to_u64()
+            return if at < s.line_view.matches.len() { .Line(s.line_view.matches[at].key) } else { .Nothing }
+        }
+        for own in [true, false] {
+            let z = row - s.line_top(own)
+            if z < 0.0 { continue }
+            let at = (z / LINE_ROW).to_u64()
+            if own && at < s.queue.mine.len() { return .Line(s.queue.mine[at].key) }
+            if !own && at < s.queue.rest.len() { return .Line(s.queue.rest[at].key) }
         }
         return .Nothing
     }
@@ -266,8 +275,8 @@ pub fn State.target(s: State, d: Drag) -> Target {
         return .Nowhere
     }
     if (s.right is .Queue) && d.x > s.w - s.right_w() {
-        if d.y < s.panel_top() { return .Nowhere }
-        let y = d.y - s.panel_top() + s.right_scroll
+        if d.y < s.queue_top() || s.queue_subset() { return .Nowhere }
+        let y = d.y - s.queue_top() + s.right_scroll
         let mine = s.queue.mine.len()
         if y < s.line_top(true) + mine.to_f32() * LINE_ROW + 22.0 || mine == 0 && y < LINE_TOP {
             let i = std.f32.max(y - LINE_TOP + LINE_ROW * 0.5, 0.0) / LINE_ROW

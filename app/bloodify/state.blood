@@ -27,6 +27,10 @@ pub enum Spot {
 
 pub enum Msg {
     Custom(Feature)
+    QueuePage(bool)
+    QueueFind(str)
+    QueueUndo
+    QueueDedupe
     Theme(u64)
     Accent(str)
     LoopMark
@@ -390,6 +394,7 @@ pub struct State {
     pub scrolling: Option<ScrollHold> = .None
     pub lib: Library = Library {}
     pub queue: Queue = Queue {}
+    pub line_view: QueueTools = QueueTools {}
     pub who: Who = .Asking
     /// The person chose to go without Spotify; it holds from one time to the next.
     pub guest: bool = false

@@ -26,7 +26,7 @@ pub fn draw(mut v: ui.View<Msg>, look: Look, s: State) {
                         v.end_memo(move g)
                     }
                     // The lyrics glide by themselves.
-                    if !again || (s.right is .Lyrics) || (s.words is .Loading) { draw_right(mut v, look, s) } else {
+                    if !again || (s.mods.queue_tools && s.right is .Queue) || (s.right is .Lyrics) || (s.words is .Loading) { draw_right(mut v, look, s) } else {
                         let verse = if s.words is .Timed(vs) { verse_at(vs, s.lyric_time()) ?? 0 } else { 0 }
                         if v.begin_memo("right", stamp([all, 3, bits(s.right_scroll), if s.right is .Now { verse } else { 0 }])) is .Some(g) {
                             draw_right(mut v, look, s)

@@ -1,0 +1,147 @@
+/// A view over the active queue. Filtering and history never modify a playlist.
+namespace bloodify
+
+const QUEUE_TOOLS_HEIGHT: f32 = 120.0
+
+pub struct QueueTools {
+    pub history: bool = false
+    pub text: str = ""
+    pub filtered: bool = false
+    pub matches: Vec<Entry> = []
+    pub count: u64 = 0
+    pub seconds: u64 = 0
+    pub duplicates: u64 = 0
+    pub undo: Option<QueueEdit> = .None
+    pub ready: bool = false
+    pub revision: u64 = 0
+    pub library: u64 = 0
+}
+
+pub struct QueueEdit {
+    pub mine: Vec<Entry>
+    pub rest: Vec<Entry>
+    pub revision: u64
+}
+
+fn State.queue_top(s: State) -> f32 {
+    s.panel_top() + if s.mods.queue_tools { QUEUE_TOOLS_HEIGHT } else { 0.0 }
+}
+
+fn State.queue_subset(s: State) -> bool {
+    s.mods.queue_tools && (s.line_view.history || s.line_view.filtered)
+}
+
+priv fn queue_match(song: Song, words: Vec<str>) -> bool {
+    if words.is_empty() { return true }
+    let text = std.text.lower("${song.name} ${song.by} ${song.album}")
+    words.all({ term => text.contains(term) })
+}
+
+/// Keep an index only while this panel is visible. The normal view does
+/// constant work per pointer event and paints only the visible entries.
+fn State.refresh_line(mut s: State) {
+    if !s.mods.queue_tools {
+        if s.line_view.ready || s.line_view.undo is .Some(_) { s.line_view = QueueTools {} }
+        return
+    }
+    if s.line_view.undo is .Some(u) && u.revision != s.queue.revision { s.line_view.undo = .None }
+    if !(s.right is .Queue) { return }
+    if s.line_view.ready && s.line_view.revision == s.queue.revision && s.line_view.library == s.lib.rev { return }
+    let query = std.text.lower(s.line_view.text.trim())
+    let terms = [t.clone() for t in query.split(" ") if !t.is_empty()]
+    let found: Vec<Entry> = []
+    let duration = 0u64
+    let count = 0u64
+    let duplicates = 0u64
+    if s.line_view.history {
+        let i = s.queue.past.len()
+        while i > 0 {
+            i -= 1
+            let e = s.queue.past[i]
+            let song = s.lib.songs.get(e.song)
+            if !queue_match(song, terms) { continue }
+            found.push(e)
+            count += 1
+            duration += song.ms
+        }
+    } else {
+        let seen: Set<u32> = Set.new()
+        for part in [s.queue.mine.view_of(), s.queue.rest.view_of()] {
+            for e in part {
+                let song = s.lib.songs.get(e.song)
+                if !queue_match(song, terms) { continue }
+                if !terms.is_empty() { found.push(e) }
+                if !seen.insert(e.song) { duplicates += 1 }
+                count += 1
+                duration += song.ms
+            }
+        }
+    }
+    s.line_view.filtered = !terms.is_empty()
+    s.line_view.matches = move found
+    s.line_view.count = count
+    s.line_view.seconds = duration / 1000
+    s.line_view.duplicates = duplicates
+    s.line_view.ready = true
+    s.line_view.revision = s.queue.revision
+    s.line_view.library = s.lib.rev
+    s.right_scroll = std.f32.clamp(s.right_scroll, 0.0, s.line_most())
+}
+
+fn State.edit_line(mut s: State) {
+    if !s.mods.queue_tools { return }
+    s.line_view.undo = .Some(QueueEdit { mine: s.queue.mine.clone(), rest: s.queue.rest.clone(), revision: s.queue.revision })
+}
+
+fn State.commit_line(mut s: State) {
+    s.prepare()
+    if s.line_view.undo is .Some(old) {
+        if old.revision == s.queue.revision { s.line_view.undo = .None; return }
+        let edit = std.mem.replace(mut s.line_view.undo, .None)
+        if move edit is .Some(u) {
+            u.revision = s.queue.revision
+            s.line_view.undo = .Some(move u)
+        }
+    }
+}
+
+fn State.undo_line(mut s: State) {
+    if !s.mods.queue_tools { return }
+    let edit = std.mem.replace(mut s.line_view.undo, .None)
+    if move edit is .Some(u) && u.revision == s.queue.revision {
+        s.queue.mine = u.mine
+        s.queue.rest = u.rest
+        s.queue.revision += 1
+        s.prepare()
+    }
+}
+
+fn State.dedupe_queue(mut s: State, mut cmds: ui.Cmds<Msg>) {
+    if !s.mods.queue_tools || s.queue_subset() || s.line_view.duplicates == 0 { return }
+    s.edit_line()
+    let seen: Set<u32> = Set.new()
+    let initial = s.queue.len()
+    let chosen: Vec<Entry> = []
+    let from_list: Vec<Entry> = []
+    for e in s.queue.mine { if seen.insert(e.song) { chosen.push(e) } }
+    for e in s.queue.rest { if seen.insert(e.song) { from_list.push(e) } }
+    s.queue.mine = move chosen
+    s.queue.rest = move from_list
+    s.queue.revision += 1
+    let n = initial - s.queue.len()
+    s.commit_line()
+    s.say(if n == 1 { "Removed one repeat from the queue" } else { "Removed $n repeats from the queue" }, .Plain, mut cmds)
+}
+
+/// Replaying a previous selection leaves everything coming next in place.
+fn State.visit_line(mut s: State, key: u64, mut cmds: ui.Cmds<Msg>) {
+    if s.mods.queue_tools && s.line_view.history {
+        let i = s.queue.past.find_index({ e => e.key == key }) ?? return
+        let n = s.queue.past[i].song
+        if !s.lib.songs.get(n).blocked.is_empty() { s.say("This track is unavailable", .Plain, mut cmds); return }
+        s.queue.play_next([n])
+        if s.queue.next(true) is .Some(e) { s.start(e, mut cmds) }
+    } else if s.queue.jump(key) is .Some(e) {
+        s.start(e, mut cmds)
+    }
+}
