@@ -1,5 +1,7 @@
 # Bloodify for Windows
 
+[![Release downloads](https://img.shields.io/github/downloads/mdrzn/bloodify-windows/total?color=2ea44f)](https://github.com/mdrzn/bloodify-windows/releases)
+
 [**Download the Windows x64 preview (3.41 MiB)**](https://github.com/mdrzn/bloodify-windows/releases/download/v0.1.0-preview.4/Bloodify-Windows-0.1.0-preview.4-x64.zip) · [Release notes and checksum](https://github.com/mdrzn/bloodify-windows/releases/tag/v0.1.0-preview.4) · [Original Mac app](https://github.com/awesamarth/bloodify)
 
 This is an independent Windows port of [Samarth’s Bloodify](https://github.com/awesamarth/bloodify/tree/6ea7aed1316502c939a04c16e67d385d08872a8b), a Spotify player written in [Blood](https://github.com/anomalyco/blood). The interface runs on Direct3D 12 and DirectWrite. Audio goes to your Windows output device through WASAPI.
