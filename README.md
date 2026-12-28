@@ -1,6 +1,4 @@
-# Bloodify for Windows
-
-[![Release downloads](https://img.shields.io/github/downloads/mdrzn/bloodify-windows/total?color=2ea44f)](https://github.com/mdrzn/bloodify-windows/releases)
+# Bloodify for Windows <a href="https://github.com/mdrzn/bloodify-windows/releases"><img align="right" height="20" src="https://img.shields.io/github/downloads/mdrzn/bloodify-windows/total?color=2ea44f" alt="Release downloads"></a>
 
 [**Download the Windows x64 preview (3.41 MiB)**](https://github.com/mdrzn/bloodify-windows/releases/download/v0.1.0-preview.4/Bloodify-Windows-0.1.0-preview.4-x64.zip) · [Release notes and checksum](https://github.com/mdrzn/bloodify-windows/releases/tag/v0.1.0-preview.4) · [Original Mac app](https://github.com/awesamarth/bloodify)
 
