@@ -15,7 +15,7 @@ priv fn keys_of(q: Queue) -> Vec<u64> {
 test "a queue does what is asked of it, whatever comes" (seed: u64) {
     let d = Dice.of(seed)
     let q = Queue { seed: seed + 1 }
-    q.start("l", "List", [i.to_u32() for i in 0u64..20], .Some(3))
+    q.start(if seed % 2 == 0 { "l" } else { "x:l" }, "List", [i.to_u32() for i in 0u64..20], .Some(3))
     for _ in 0u64..600 {
         let had = q.mine.len() + q.rest.len()
         match d.roll(11) {
@@ -99,6 +99,91 @@ test "repeating" {
     q.repeat = .Off
     let _ = q.next(false)
     assert q.next(false) is .None && q.now is .Some(_)
+}
+
+test "back in a song of the list before, shuffle keeps every song of the list that plays" {
+    let songs: Vec<u32> = [10, 11, 12, 13, 14, 15]
+    for on in [true, false] {
+        let q = Queue { shuffle: !on }
+        q.start("a", "A", [0, 1, 2, 3, 4], .Some(3))
+        q.start("b", "B", songs, .Some(0))
+        assert (if q.back() is .Some(e) { e.song } else { 99 }) == 3
+        q.set_shuffle(on)
+        let left = [e.song for e in q.rest]
+        left.sort()
+        assert left == songs
+        // The song of the other list is no part of this one: Next goes on with the list.
+        assert q.next(true) is .Some(e) && songs.contains(e.song)
+    }
+}
+
+test "back in a song of the list before, shuffle off goes on where this list was started" {
+    let q = Queue {}
+    q.start("a", "A", [0, 1, 2, 3, 4], .Some(3))
+    q.start("b", "B", [10, 11, 12, 13, 14, 15], .Some(2))
+    let _ = q.back()
+    q.set_shuffle(true)
+    assert q.rest.len() == 6
+    q.set_shuffle(false)
+    assert [e.song for e in q.rest] == [12, 13, 14, 15]
+}
+
+test "back in the same list, shuffle off goes on where the song stands" {
+    let q = Queue {}
+    let songs = [i.to_u32() for i in 0u64..20]
+    q.start("a", "A", songs, .Some(3))
+    q.start("a", "A", songs, .Some(10))
+    let _ = q.back()
+    q.set_shuffle(true)
+    q.set_shuffle(false)
+    assert [e.song for e in q.rest] == [i.to_u32() for i in 4u64..20]
+}
+
+priv fn went(mut q: Queue) -> i64 { if q.back() is .Some(e) { e.song.to_i64() } else { -1 } }
+priv fn goes(mut q: Queue) -> i64 { if q.next(true) is .Some(e) { e.song.to_i64() } else { -1 } }
+
+test "Previous in a list is the row above, whatever played before" {
+    let q = Queue {}
+    let songs = [i.to_u32() for i in 10u64..20]
+    q.start("x:a", "A", [0, 1, 2, 3, 4], .Some(3))
+    q.start("x:b", "B", songs, .Some(2))
+    assert went(mut q) == 11 && went(mut q) == 10 && went(mut q) == -1
+    assert q.now is .Some(e) && e.song == 10
+    assert [goes(mut q) for _ in 0u64..4] == [11, 12, 13, 14]
+    // Another row of the same list, further up and further down.
+    q.start("x:b", "B", songs, .Some(7))
+    assert went(mut q) == 16 && [e.song for e in q.rest] == [17, 18, 19]
+    // From a song put in line back to the one it came after, and then up.
+    q.add([99])
+    assert goes(mut q) == 99 && went(mut q) == 16 && went(mut q) == 15
+    // It was left in the middle, so it comes again.
+    assert goes(mut q) == 99 && goes(mut q) == 16
+    // With repeat the last row stands above the first.
+    q.start("x:b", "B", songs, .Some(0))
+    q.repeat = .All
+    assert went(mut q) == 19 && q.rest.is_empty() && goes(mut q) == 10
+}
+
+test "Previous with shuffle is what was heard of this list, then the row above" (seed: u64) {
+    let q = Queue { shuffle: true, seed: seed + 1 }
+    q.start("x:a", "A", [100, 101, 102], .Some(1))
+    q.start("x:b", "B", [i.to_u32() for i in 0u64..30], .Some(12))
+    let second = goes(mut q)
+    q.play_next([500])
+    assert goes(mut q) == 500
+    let third = goes(mut q)
+    // Then the row above is one of those heard.
+    if second == 11 || third == 11 { return }
+    assert went(mut q) == second && went(mut q) == 12
+    assert went(mut q) == 11
+    // And the same way forth again; no song of the list is lost or there twice.
+    assert goes(mut q) == 12 && goes(mut q) == second && goes(mut q) == third
+    let all = [e.song for e in q.rest]
+    for s in [11i64, 12, second, third] { all.push(s.to_u32()) }
+    all.sort()
+    let once: Vec<u32> = []
+    for s in all { if once.is_empty() || once[once.len() - 1] != s { once.push(s) } }
+    assert once.len() == 30
 }
 
 priv fn rows(n: u64, from: u64 = 0) -> Vec<Row> { [Row { song: 0, mark: "r${from + i}" } for i in 0..n] }

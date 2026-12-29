@@ -53,25 +53,28 @@ test "local read-ahead respects the normal disk budget and never schedules a net
             disk: 1, marks: Vec.filled(n, mark), begun: true, fill: .None, fill_bytes: [], fill_next: 0, fill_failures: 0,
         }
         for _ in 0..n { read_cached(mut song) }
-        assert song.buffered() == READ_AHEAD
+        assert song.buffered() == DISK_AHEAD
         song.preview_cached(true, .None)
-        song.preview_cached(true, .Some(READ_AHEAD + PIECE))
-        assert song.buffered() == READ_AHEAD
-        song.preview_cached(true, .Some(READ_AHEAD))
-        assert song.buffered() == READ_AHEAD + PIECE
+        song.preview_cached(true, .Some(DISK_AHEAD + PIECE))
+        assert song.buffered() == DISK_AHEAD
+        song.preview_cached(true, .Some(DISK_AHEAD))
+        assert song.buffered() == DISK_AHEAD + PIECE
         let first = song.buffered() / PIECE
         song.marks[first] = 1
         song.preview_cached(true, .Some(first * PIECE))
         assert song.marks[first] == 1 && song.buffered() == first * PIECE
         song.preview_cached(false, .None)
+        assert song.buffered() == DISK_AHEAD
+        song.preview_cached(true, .Some(DISK_AHEAD))
         song.marks[first] = 0
         song.preview_cached(true, .Some(first * PIECE))
         assert song.buffered() == first * PIECE
         song.marks[first] = mark
         for i in first..n { song.preview_cached(true, .Some(i * PIECE)) }
+        tidy(mut song)
         assert song.buffered() == CACHE_AHEAD
         assert song.position() == 0 && song.loads.is_empty() && song.fill is .None && song.ahead == READ_AHEAD
         song.preview_cached(false, .None)
-        assert song.buffered() == READ_AHEAD + 2 * LOAD_MOST && song.position() == 0
+        assert song.buffered() == DISK_AHEAD && song.position() == 0
     }
 }

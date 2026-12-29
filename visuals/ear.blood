@@ -65,22 +65,24 @@ pub struct Signals {
     pub flow: f32 = 0.0
     /// Fades to 0 in silence.
     pub alive: f32 = 0.0
+    /// Seconds of sound heard, from 0 to 600 and round again: what `past` answers for a moment stays the same while this runs.
+    pub clock: f32 = 0.0
     /// How long the last picture took to come, against a sixtieth of a second: whoever draws sets it. What changes a
     /// little from the last picture multiplies its change by this, and runs the same at 60 and 120 pictures a second.
     pub pace: f32 = 1.0
 }
 
 /// The names a visual reads as `sound.NAME`, in the order of `Signals.values`.
-pub const SIGNALS: [str; 29] = [
+pub const SIGNALS: [str; 30] = [
     "bass", "mid", "high", "bass_slow", "mid_slow", "high_slow", "loudness", "onset", "beat", "phase", "beats", "tempo",
     "sure", "build", "drop", "kick", "snare", "hat", "kicks", "snares", "hats", "drums", "part",
-    "turn", "force", "width", "flow", "alive", "pace",
+    "turn", "force", "width", "flow", "alive", "clock", "pace",
 ]
 
-pub fn Signals.values(s: Signals) -> [f32; 29] {
+pub fn Signals.values(s: Signals) -> [f32; 30] {
     [
         s.bass, s.mid, s.high, s.bass_slow, s.mid_slow, s.high_slow, s.loudness, s.onset, s.beat, s.phase, s.beats, s.tempo,
-        s.sure, s.build, s.drop, s.kick, s.snare, s.hat, s.kicks, s.snares, s.hats, s.drums, s.part, s.turn, s.force, s.width, s.flow, s.alive, s.pace,
+        s.sure, s.build, s.drop, s.kick, s.snare, s.hat, s.kicks, s.snares, s.hats, s.drums, s.part, s.turn, s.force, s.width, s.flow, s.alive, s.clock, s.pace,
     ]
 }
 
@@ -431,6 +433,7 @@ pub fn Ear.signals(ear: Ear) -> Signals {
     let clear = std.f32.smoothstep(0.1, 0.45, s.sure)
     s.beat = (left * left * left * clear + s.onset * (1.0 - clear)) * s.alive
     let flow = ear.flow + (ear.flow - ear.flow_was) * part.to_f64()
+    s.clock = (ear.heard % 26_460_000).to_f32() / RATE
     s.flow = (flow - std.f64.floor(flow / 4096.0) * 4096.0).to_f32()
     s
 }

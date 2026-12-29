@@ -409,6 +409,11 @@ uint64_t bl_path(uint8_t *out,uint64_t room) {
     if (picked) { CoTaskMemFree(picked); picked=NULL; }
     return n;
 }
+// Mirror the Windows Animation effects setting for cover and banner fades.
+int32_t bl_still(void) {
+    BOOL enabled = TRUE;
+    return SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0, &enabled, 0) && !enabled;
+}
 void bl_copy(const uint8_t *s,uint64_t n) {
     WCHAR *w=wide(s,n);
     if (!w) return;

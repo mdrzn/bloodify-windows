@@ -55,6 +55,8 @@ struct Lines {
     line_until: u64 = 0
     verse: u64 = 0
     hands: Hands
+    /// How many orders Soloist was sent: they are counted apart, as some go to both.
+    solo_nth: u64 = 0
     keeper: Keeper
     forgetter: Forgetter = Forgetter {}
     /// What the visuals' thread was told last.
@@ -211,10 +213,15 @@ priv fn window_loop(
         }
         let t = std.sys.Clock.now()
         let n = now.with { mut x => x }
-        s.place_told(n, l.hands.nth, t)
+        s.place_told(n, if s.solo.now { l.solo_nth } else { l.hands.nth }, t)
         if n.speaker_ms > 0 && s.went[3] == 0 {
             s.went[2] = s.took_ms
             s.went[3] = n.speaker_ms
+        }
+        if look.fade_since > 0 {
+            look.fade = std.f32.min(((t - look.fade_since) / 1_000_000).to_f32() / 150.0, 1.0)
+            if look.fade >= 1.0 { look.fade_since = 0 }
+            r.invalidate(ui.app.MAIN)
         }
         look.covers.scale = s.scale * s.zoom
         look.k = s.scale * s.zoom
@@ -236,6 +243,12 @@ priv fn window_loop(
         }
         // Without a window nobody else asks for a look at the song.
         let ticking = (bare || std.os.target_os() == 2) && s.play.on && !s.play.loading && !s.stage && !mode.hidden && MacAny.visible() != 0
+        if look.wide_since > 0 {
+            look.wide = std.f32.min(((t - look.wide_since) / 1_000_000).to_f32() / 220.0, 1.0)
+            if look.wide >= 1.0 { look.wide_since = 0 }
+            r.invalidate(ui.app.MAIN)
+        }
+        let fading = look.fade_since > 0 || look.wide_since > 0
         let scripted = script < mode.script.len()
         // The first round doesn't wait: the window is dressed after it.
         if turns < 3 { r.wake_now() }
@@ -269,6 +282,7 @@ priv fn window_loop(
                 sh.on_change { i => .Resized { w: i.w, h: i.h, focused: i.focused, scale: i.scale } }
                 if scripted { sh.every("script", std.time.millis(mode.beat.to_i64()), .Nothing) }
                 if s.solo.open && (s.solo.state is .Unpaired) { sh.every("pair", std.time.seconds(1), .SoloWaited) }
+                if fading { sh.every("fade", std.time.millis(8), .Nothing) }
                 if s.play.loading { sh.every("load", std.time.seconds(1), .Waited) }
                 if s.play.on && s.play.b is .Some(_) && !s.play.loading { sh.every("loop", std.time.millis(30), .Tick) }
                 if ticking { sh.every("clock", std.time.millis(if bare { 250 } else { 125 }), .Tick) }
@@ -388,19 +402,32 @@ priv fn window_loop(
                         l.shown = (0, true, 0)
                     }
                     if look.covers.has(x.want) { continue }
+                    // The open page's picture comes out softly when there was none before.
+                    if s.place is .List(_) && x.want.url == first_of(s.page_cover(look)) && look.covers.tint(x.want.url) is .None && MacWindow.still() == 0 {
+                        look.fade = 0.0
+                        look.fade_since = t
+                    }
+                    let tall = if x.tall > 0 { x.tall } else { x.side }
+                    if x.want.wide() && MacWindow.still() == 0 {
+                        look.wide = 0.0
+                        look.wide_since = t
+                    }
                     let id = ui.ImageId.none()
-                    let _ = r.with_window(ui.app.MAIN) { mut w => id = w.upload_image(x.pixels, x.side.to_u64(), x.side.to_u64()) }
-                    look.covers.put(x.want, id, tint_of(x.tokens), x.tokens)
+                    let _ = r.with_window(ui.app.MAIN) { mut w => id = w.upload_image(x.pixels, x.side.to_u64(), tall.to_u64()) }
+                    look.covers.put(x.want, id, tint_of(x.tokens), x.tokens, tall.to_f32() / x.side.to_f32())
                     changed = true
                 }
             }
         }
         for gone in look.covers.trim() { let _ = r.with_window(ui.app.MAIN) { mut w => w.release_image(gone) } }
-        for w in look.covers.take_wanted() { let _ = chores.try_send(.Paint(w.clone())) }
+        // The page's own picture goes before the rest.
+        let page = first_of(s.page_cover(look))
+        let wants = look.covers.take_wanted()
+        for its in [true, false] { for w in wants { if (w.url == page) == its { let _ = chores.try_send(.Paint(w.clone())) } } }
 
         // What the state wants of the others
         if s.asks.any({ a => a is .Library }) { look.covers.forget_missing() }
-        s.for_solo(solo, mut l.hands.nth)
+        s.for_solo(solo, mut l.solo_nth)
         now.with { mut x => x.solo = s.solo.now }
         if mode.lag > 0 { l.hands.pass(mut s, library, late, chores) } else { l.hands.pass(mut s, library, deck, chores) }
         for w in std.mem.replace(mut s.wishes, []) {
@@ -547,7 +574,7 @@ fn State.total(s: State) -> u64 { if s.song_now() is .Some(x) { x.ms } else { 0 
 /// Tells the visuals' thread what it needs to know when it changes.
 priv fn Lines.follow(mut l: Lines, mut s: State, look: Look, screen: std.sync.Channel<ToScreen>, quiet: bool) needs { MacWindow } {
     // The visual keeps its pixels until the edge is let go.
-    let size: (u64, u64) = if s.stage && l.pulled && l.size.0 != 0 { l.size } else if s.stage { ((s.w * s.scale * s.zoom).to_u64(), (s.h * s.scale * s.zoom).to_u64()) } else { (0, 0) }
+    let size: (u64, u64) = if s.stage && l.pulled && l.size.0 != 0 { l.size } else if s.stage { ((s.w * s.scale * s.zoom + 0.5).to_u64(), (s.h * s.scale * s.zoom + 0.5).to_u64()) } else { (0, 0) }
     if size != l.size {
         l.size = size
         let _ = screen.try_send(if s.stage { .On { w: size.0, h: size.1, look: if s.looks.at < s.looks.all.len() { s.looks.all[s.looks.at].id.clone() } else { s.look_wanted.clone() } } } else { .Off })

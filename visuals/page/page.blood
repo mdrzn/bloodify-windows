@@ -124,7 +124,7 @@ pub fn cover(h: u64, pixels: [u8]) {
     })
 }
 
-/// Everything one picture needs: the frame (32 bytes), the parameters, what the ear packs (8832 floats), and the signals (29).
+/// Everything one picture needs: the frame (32 bytes), the parameters, what the ear packs (8832 floats), and the signals (30).
 /// Answers how many bytes of parameters there are, 0 without a visual.
 @export("vis_frame")
 pub fn frame(h: u64, width: u32, height: u32, time: f32, count: u32, pace: f32, mut frame_: [u8], mut params: [u8], mut heard: [f32], mut signals: [f32]) -> u32 {

@@ -1,9 +1,10 @@
-Bloodify for Windows  |  x64 preview
+Bloodify for Windows  |  x64 local preview 5
 
 Extract the entire ZIP into a folder, including fonts, then run Bloodify.exe.
 Spotify playback requires Premium. Use the Spotify sign-in page in your
 browser or choose Play local files to listen without an account.
 
+?               Keyboard shortcuts
 Ctrl+K          Search commands and playlists
 Ctrl+L          Search Spotify
 Ctrl+M          Floating mini player
@@ -45,6 +46,10 @@ Ctrl+Shift+C    Copy artist and title for selected tracks
 
 Right-click the tray icon for controls and a sleep timer.
 Sign out under Settings. Local data lives in %LOCALAPPDATA%\Bloodify.
+
+The upstream Windows beta also writes to %LOCALAPPDATA%\Bloodify.
+Close both apps before switching builds and keep a private backup of this
+folder. It contains sign-in data, settings and your playback queue.
 
 Some accounts may be unable to play tracks with the built-in player.
 The optional Soloist setup script requires Spotify's official Windows ZIP.

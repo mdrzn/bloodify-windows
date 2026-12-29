@@ -26,7 +26,7 @@ pub fn State.key_here(s: State, key: str) -> str {
         "Ctrl+M" => ""
         "⌘K" => "K"
         "⌘L" => "/"
-        "⌘N" | "⌘1" | "⌘2" | "⌘3" | "⌘4" | "⌘," | "⌘+" | "⌘−" | "⌘+⌘−⌘0" | "⌘[" | "⌘]" => ""
+        "⌘N" | "⌘1" | "⌘2" | "⌘3" | "⌘4" | "⌘," | "⌘+" | "⌘−" | "⌘+⌘−⌘0" | "⌘[" | "⌘]" | "⌘[⌘]" => ""
         _ => key.clone()
     }
 }
@@ -55,6 +55,7 @@ fn commands(s: State) -> Vec<Hit> {
         Hit { label: "Full screen", symbol: "arrow.up.left.and.arrow.down.right", keys: "⌃⌘F", msg: .Fullscreen },
         Hit { label: "Larger", symbol: "plus.magnifyingglass", keys: "⌘+", msg: .Zoom(1) },
         Hit { label: "Smaller", symbol: "minus.magnifyingglass", keys: "⌘−", msg: .Zoom(-1) },
+        Hit { label: "Keyboard shortcuts", symbol: "keyboard", keys: "?", msg: .AllKeys },
         Hit { label: "Settings", symbol: "gearshape.fill", keys: "⌘,", msg: .Go(.Settings) },
     ]
     if std.os.target_os() == 2 { all.push(Hit { label: "Mini player", symbol: "play.square", keys: "Ctrl+M", msg: .Mini }) }

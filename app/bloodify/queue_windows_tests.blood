@@ -25,10 +25,23 @@ priv fn order_of_queue(s: State) -> Vec<str> {
     line
 }
 
-test "returning to the previous list then toggling shuffle keeps every new row" {
+test "Previous stays at the start of the active playlist after switching lists" {
+    let q = Queue {}
+    q.start("spotify:playlist:A", "A", [0,1,2,3], .Some(3))
+    q.start("spotify:playlist:B", "B", [4,5,6,3,7], .Some(0))
+    let revision = q.revision
+    assert q.back() is .None && q.revision == revision
+    assert q.now is .Some(e) && e.song == 4
+    q.set_shuffle(true)
+    assert q.rest.len() == 4
+    q.set_shuffle(false)
+    assert [e.song for e in q.rest] == [5u32,6,3,7]
+}
+
+test "returning to a standalone selection then toggling shuffle keeps every new row" {
     let q = Queue {}
     q.start("list:A", "A", [0,1,2,3], .Some(3))
-    q.start("list:B", "B", [4,5,6,3,7], .Some(0))
+    q.start("", "", [4,5,6,3,7], .Some(0))
     let _ = q.back()
     q.set_shuffle(true)
     assert q.rest.len() == 5
@@ -36,14 +49,16 @@ test "returning to the previous list then toggling shuffle keeps every new row" 
     assert [e.song for e in q.rest] == [4u32,5,6,3,7]
 }
 
-test "a fresh selection in the same list still remembers the previous position" {
+test "a playlist selection goes back one row and survives a shuffle round trip" {
     let q = Queue {}
     q.start("list:A", "A", [0,1,2,3], .Some(1))
     q.start("list:A", "A", [0,1,2,3], .Some(3))
-    let _ = q.back()
+    let revision = q.revision
+    assert q.back() is .Some(e) && e.song == 2 && e.place == 2
+    assert q.revision > revision
     q.set_shuffle(true)
     q.set_shuffle(false)
-    assert [e.song for e in q.rest] == [2u32,3]
+    assert [e.song for e in q.rest] == [3u32]
 }
 
 test "restart preserves exact shuffle order, omissions, moved rows and duplicate songs" {

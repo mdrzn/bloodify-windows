@@ -109,6 +109,10 @@ priv fn State.solo_ready(mut s: State, mut cmds: ui.Cmds<Msg>) {
     s.solo.done = true
     s.solo.on = true
     s.halt = .None
+    if s.solo.open {
+        s.solo.open = false
+        s.say(if s.solo.settled is .No { "Playing through Soloist, without visualizers and equalizer" } else { "Playing through Soloist" }, .Plain, mut cmds)
+    }
     if s.play.song is .Some(_) && !s.play.on && s.queue.now is .Some(e) { s.start_at(e, s.play.at_ms, mut cmds) }
 }
 
@@ -124,7 +128,7 @@ pub fn State.for_solo(mut s: State, to_solo: std.sync.Channel<ToSolo>, mut nth: 
                 let to = s.solo.on && !uri.starts_with("file:")
                 if to != s.solo.now { if to { mine.push(.Stop) } else { theirs.push(.Stop) } }
                 if to && !s.solo.now {
-                    theirs.push(.Volume(loudness(s.volume)))
+                    theirs.push(.Volume(if s.muted { 0.0 } else { loudness(s.volume) }))
                     if s.solo.settled is .Yes && s.solo.hears is .Unknown { let _ = to_solo.try_send(.Listen) }
                 }
                 s.solo.now = to

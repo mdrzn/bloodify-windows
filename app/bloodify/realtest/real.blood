@@ -29,6 +29,8 @@ pub shareable extern service Hand {
     fn squares(x: f64, y: f64, side: f64, x2: f64, y2: f64, side2: f64) = "brt_squares"
     fn square(i: i32, mut ms: f64, mut out: [u64]) -> i32 = "brt_square"
     fn elsewhere() = "brt_elsewhere"
+    /// Something is copied elsewhere, and Bloodify comes to the front.
+    fn copied(s: [u8]) = "brt_copied"
     fn keep_picture() = "brt_keep_picture"
     fn find(what: i32, mut x: f64, mut y: f64, mut h: f64) -> i32 = "brt_find"
     fn save(path: [u8]) = "brt_save"
@@ -710,7 +712,7 @@ priv fn Run.first(mut r: Run, ms: u64, s: bloodify.State) -> bool needs { Hand, 
             r.says("nobody is signed in, and the page says so", s.who is .Out, "")
             r.says("only the two lists that everybody has are there", s.lib.side.len() == 2 && s.recent.is_empty() && s.toasts.is_empty(), "${s.lib.side.len()}")
             Hand.save("/tmp/bloodify-tests/first.png")
-            click((s.w * 0.5).to_f64(), 533.0)
+            click((s.w * 0.5).to_f64(), 562.0)
         }
         2 => {
             r.says("a click asks for the browser", s.who is .Waiting, "")
@@ -881,6 +883,8 @@ priv fn Run.sticking(mut r: Run, ms: u64, s: bloodify.State) -> bool needs { Han
             r.says("find brings its field into view", s.filtering && s.off() < 230.0, "${s.off()}")
             Hand.save("/tmp/bloodify-tests/stuck-find.png")
         }
+        10 => Hand.key("a", 0, 0)
+        11 => r.says("and what is typed goes into it", s.filter == "a", s.filter)
         _ => return false
     }
     true
@@ -968,6 +972,13 @@ priv layer Beside(spotify: u64, build: str): librespot.Web needs { librespot.Web
     ..
 }
 
+/// Only waits, and says what was found out about song keys.
+priv fn Run.keys(mut r: Run, ms: u64, s: bloodify.State) -> bool needs { std.sys.Stdio } {
+    if ms < 11_000 { return true }
+    std.sys.Stdio.eprintln("  message ${s.halt is .Some(_)}, fine ${s.keys_for != 0}, signed in ${s.who is .In { .. }}, ${s.lib.side.len()} in the sidebar")
+    false
+}
+
 /// An account whose keys are refused sets up Spotify's player and plays through it.
 priv fn Run.solo(mut r: Run, ms: u64, s: bloodify.State) -> bool needs { Hand, std.sys.Stdio } {
     if Hand.ready() == 0 { return true }
@@ -989,40 +1000,30 @@ priv fn Run.solo(mut r: Run, ms: u64, s: bloodify.State) -> bool needs { Hand, s
             r.due = ms + 4000
         }
         2 => {
+            r.says("refused twice, it says so before anything is played", s.halt is .Some(h) && h.early, "")
             click(600.0, row_y(s, 1))
             Hand.mouse(1, 600.0, row_y(s, 1), 2, 0)
             Hand.mouse(2, 600.0, row_y(s, 1), 2, 0)
             r.due = ms + 6000
         }
         3 => {
-            r.says("refused, and it says so", s.halt is .Some(h) && h.refused == .Account, "")
-            // Its first button.
+            r.says("a song that is played after that is refused at once, and stays", s.halt is .Some(h) && h.refused == .Account && !h.early, "")
             click((s.w * 0.5 - 160.0).to_f64(), (s.h - 88.0 - 20.0 - 18.0 - 20.0 - 14.0 - 18.0).to_f64())
         }
         4 => {
-            r.says("its button opens the first step", s.solo.open && s.solo_step() == .What, step)
+            r.says("its button opens the key's step", s.solo.open && s.solo_step() == .Key, step)
+            // Opens Spotify's page, that is nothing here.
             click(bx, by)
-            r.due = ms + 2500
         }
-        5 => {
-            r.says("it wants a key", s.solo_step() == .Key, step)
-            click(bx + 60.0, by - 128.0)
-            for c in ["n", "o", "x"] { Hand.key(c, 0, 0) }
-            Hand.key(" ", 49, 0)
-            for c in ["k", "e", "y"] { Hand.key(c, 0, 0) }
-        }
+        5 => Hand.copied(std.bytes.of_str("something else"))
         6 => {
-            r.says("letters go into the field", s.solo.text == "nox key", "'${s.solo.text}'")
-            click(bx, by)
+            r.says("other things on the clipboard are left alone", s.solo.text.is_empty(), "")
+            Hand.copied(std.bytes.of_str(" spak_0123456789abcdefghij\n"))
         }
-        7 => {
-            r.says("what is no key is told at once", s.solo_step() == .Key && !s.solo.bad.is_empty(), "$step ${s.solo.bad}")
-            click(bx + 60.0, by - 128.0)
-            for c in ["s", "e", "c", "r", "e", "t"] { Hand.key(c, 0, 0) }
-        }
+        7 => r.says("a key is found", s.solo.found && s.solo.text == "spak_0123456789abcdefghij" && s.solo_step() == .Key, step)
         8 => {
             click(bx, by)
-            r.due = ms + 14_000
+            r.due = ms + 9000
         }
         9 => {
             r.says("after the download it wants to be chosen", s.solo_step() == .Pair, step)
@@ -1036,8 +1037,7 @@ priv fn Run.solo(mut r: Run, ms: u64, s: bloodify.State) -> bool needs { Hand, s
             r.due = ms + 4000
         }
         11 => {
-            r.says("the song that was wanted plays", s.solo_step() == .Done && s.play.on && !s.play.loading && s.solo.now, step)
-            click(bx, by)
+            r.says("the song that was wanted plays", !s.solo.open && s.play.on && !s.play.loading && s.solo.now, step)
             r.due = ms + 14_000
         }
         12 => {
@@ -1245,6 +1245,7 @@ pub fn main() -> u8 {
         let rest = a.len() > 1 && a[1] == "rest"
         let seek = a.len() > 1 && a[1] == "seek"
         let lyrics = a.len() > 1 && a[1] == "lyrics"
+        let keys = a.len() > 1 && a[1] == "keys"
         let solo = a.len() > 2 && a[1] == "solo"
         let stall = a.len() > 2 && a[1] == "stall"
         let tug = a.len() > 3 && a[1] == "tug"
@@ -1266,7 +1267,7 @@ pub fn main() -> u8 {
         defer { let _ = std.sync.Mutex.into_inner(move r) }
         provide { Beside(port, if solo { a[2].clone() } else { "" }), librespot.Disk.Mac("${a[0]}/cache/songs", bloodify.KEEP_SONGS), bloodify.VaultFile("${a[0]}/vault"), librespot.Journal.Stderr(again) } {
             Hand.beat(if rest || roll || tug { 700 } else { 16 })
-            let _ = bloodify.run_app(mode, { ms, s => r.with { mut x => if seek { x.seek(ms, s) } else if lyrics { x.lyrics(ms, s) } else if stall { x.stall(ms, s) } else if solo { x.solo(ms, s) } else if tug { x.tug(ms, s) } else if lining { x.lining(ms, s) } else if sticking { x.sticking(ms, s) } else if asking { x.asking(ms, s) } else if sizing { x.sizing(ms, s) } else if first { x.first(ms, s) } else if sorting { x.sorting(ms, s) } else if fields { x.fields(ms, s) } else if art { x.art(ms, s, again_art) } else if resize { x.resize(ms, s) } else if roll { x.roll(ms, s) } else if soak { x.soak(ms, s) } else if rest { x.rest(ms, s) } else if again { x.again(ms, s) } else { x.go(ms, s) } } })
+            let _ = bloodify.run_app(mode, { ms, s => r.with { mut x => if seek { x.seek(ms, s) } else if lyrics { x.lyrics(ms, s) } else if stall { x.stall(ms, s) } else if solo { x.solo(ms, s) } else if keys { x.keys(ms, s) } else if tug { x.tug(ms, s) } else if lining { x.lining(ms, s) } else if sticking { x.sticking(ms, s) } else if asking { x.asking(ms, s) } else if sizing { x.sizing(ms, s) } else if first { x.first(ms, s) } else if sorting { x.sorting(ms, s) } else if fields { x.fields(ms, s) } else if art { x.art(ms, s, again_art) } else if resize { x.resize(ms, s) } else if roll { x.roll(ms, s) } else if soak { x.soak(ms, s) } else if rest { x.rest(ms, s) } else if again { x.again(ms, s) } else { x.go(ms, s) } } })
         }
         let bad = r.with { mut x => x.bad }
         if bad == 0 { 0 } else { 1 }

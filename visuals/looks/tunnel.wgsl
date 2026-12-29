@@ -11,6 +11,12 @@ struct Params {
   curve: f32,
   // @range(0, 2) step(0.05) default(1) label("Glow")
   bloom: f32,
+  // @range(0, 1) step(0.05) default(0.5) label("Concrete")
+  wall: f32,
+  // @range(0, 1) step(0.05) default(0.5) label("Softness")
+  soft: f32,
+  // @range(0, 1) step(0.05) default(0.6) label("Grain")
+  film: f32,
 }
 
 const GAP = 2.6;
@@ -32,25 +38,34 @@ fn lamp(c: vec3f) -> vec3f {
   return max(mix(vec3f(low), v, 1.25), vec3f(0.012));
 }
 
-// Follows a ray to the wall or the floor. Answers how far; `w` over 0.5 is the floor.
-fn reach(from_: vec3f, way: vec3f) -> vec2f {
+// Follows a ray to the wall or the floor, in `most` steps. Answers how far, and 1 for the floor. With `sunk` over 0 the floor
+// is that much lower: a mirrored look starts on it, and would get stuck there.
+fn reach(from_: vec3f, way: vec3f, sunk: f32, most: i32) -> vec2f {
   var t = 0.02;
   var ground = 0.0;
   for (var i = 0; i < 34; i++) {
     let q = from_ + way * t;
     let c = q.xy - middle(q.z);
     let wall = 1.0 - length(c);
-    let low = c.y + FLOOR;
+    let low = c.y + FLOOR + sunk;
     let d = min(wall, low);
     ground = select(0.0, 1.0, low < wall);
-    if (d < 0.0012 * t + 0.0004 || t > 62.0) { break; }
+    if (i >= most || d < 0.0012 * t + 0.0004 || t > 62.0) { break; }
     t += d * 0.96;
   }
   return vec2f(t, ground);
 }
 
-// The light at a place on the wall: the lamps in it, and what they throw on the concrete.
-fn wall_light(q: vec3f, eye: f32, foot: f32, kind: i32, a: vec3f, b: vec3f, rough: f32) -> vec3f {
+// A line `half_` wide to each side, as sharp as pixels of the size `foot` can show it; thinner than one, it is dimmer.
+fn drawn(away: f32, half_: f32, foot: f32) -> f32 {
+  let f = max(foot, 0.0005);
+  let hard = clamp((half_ + 0.5 * f - abs(away)) / f, 0.0, 1.0) * min(2.0 * half_ / f, 1.0);
+  let w = max(half_ * 1.15, f * 0.75);
+  return mix(hard, exp(-pow(away / w, 2.0)) * half_ * 1.15 / w, params.soft);
+}
+
+// The light at a place on the wall. Where no lamp is near it is black.
+fn wall_light(q: vec3f, eye: f32, foot: f32, kind: i32, a: vec3f, b: vec3f, mirrored: bool) -> vec3f {
   let c = q.xy - middle(q.z);
   let ang = atan2(c.x, c.y);
   let far = max(q.z - eye, 0.0);
@@ -58,46 +73,48 @@ fn wall_light(q: vec3f, eye: f32, foot: f32, kind: i32, a: vec3f, b: vec3f, roug
   if (kind == 2) { z += ang / TAU * GAP; }
   let n = floor(z / GAP + 0.5);
   let dz = z - n * GAP;
-  let h = hash11(n * 0.371 + 2.0);
   // A wave that left here a moment ago is that far ahead now.
   let ago = min(far / 26.0, 2.6);
   let beat = past(0.03, ago);
   let hit = clamp((beat - past(0.03, ago + 0.12)) * 3.6, 0.0, 1.0);
-  let air = past(0.5, ago * 0.8);
-  var on = 0.10 + 0.55 * beat * beat + 1.9 * hit;
+  var on = 0.10 + 0.55 * beat * beat + 1.9 * hit + 0.8 * sound.drop;
   on *= sound.alive * 0.92 + 0.08;
   let ink = select(a, b, i32(abs(n)) % 4 == 3);
-  // Lamps are a line in the wall; far away it is thinner than a pixel, and dimmer for it.
-  let thin = 0.030;
-  let w = max(thin, foot * 0.75);
-  var line = exp(-pow(dz / w, 2.0)) * thin / w;
-  var near_ = exp(-abs(dz) * 3.0);
-  var arc = 1.0;
-  if (kind == 1) {
-    // Pieces of a ring, somewhere else each time.
-    let mid = (h - 0.5) * 4.2;
-    let off = abs(fract((ang - mid) / TAU + 0.5) - 0.5) * TAU;
-    arc = smoothstep(0.95, 0.90, off);
-    near_ *= 0.25 + 0.75 * exp(-max(off - 0.9, 0.0) * 2.2);
-  }
-  var col = ink * line * arc * on * 5.5 + vec3f(1.0) * line * arc * on * on * 1.5;
+  var line = 0.0;
+  // How far the lamp is, for its shine.
+  var off = abs(dz);
   if (kind == 3) {
     // Tubes along the way, in pieces.
     let side = abs(abs(ang) - 0.88);
-    let ws = max(0.018, foot * 0.4);
-    let piece = smoothstep(1.10, 1.00, abs(dz));
-    col = (ink * 5.0 + vec3f(1.3) * on) * exp(-pow(side / ws, 2.0)) * 0.018 / ws * piece * on;
-    near_ = 0.62 * exp(-side * 2.6);
+    line = drawn(side, 0.016, foot * 0.6) * clamp((1.05 - abs(dz)) / max(foot, 0.01) + 0.5, 0.0, 1.0);
+    off = length(vec2f(side, max(abs(dz) - 1.05, 0.0)));
+  } else {
+    line = drawn(dz, 0.026, foot);
+    if (kind == 1) {
+      // Pieces of a ring, somewhere else each time.
+      let mid = (hash11(n * 0.371 + 2.0) - 0.5) * 4.2;
+      let past_ = max(abs(fract((ang - mid) / TAU + 0.5) - 0.5) * TAU - 0.92, 0.0);
+      line *= clamp(1.0 - past_ / max(foot, 0.01), 0.0, 1.0);
+      off = length(vec2f(dz, past_));
+    }
   }
+  // Pixels wider than the shine see their share of it.
+  var shine = (0.50 * exp(-off * 28.0) + 0.040 * exp(-off * 9.0)) / (1.0 + foot * 9.0);
+  shine += params.soft * 0.10 * exp(-off * 7.0) / (1.0 + foot * 6.0);
+  // Concrete: rings of it with seams, stains and pores, seen only where a lamp is near. In the wet floor it is too faint.
+  let lit = params.wall * (0.075 * exp(-off * 2.6) + 0.006);
+  if (lit * on > 0.0015 && !mirrored) {
+    var rough = 0.0;
+    if (foot < 0.16) { rough = 0.55 * gnoise(vec2f(ang * 5.0, q.z * 2.3)); }
+    if (foot < 0.09) { rough += 0.55 * gnoise(vec2f(ang * 24.0, q.z * 11.0)) * smoothstep(0.09, 0.01, foot); }
+    let seam = smoothstep(0.022 + foot, 0.0, abs(abs(dz) - GAP * 0.5)) + 0.6 * smoothstep(0.014 + foot, 0.0, abs(fract(ang / TAU * 8.0 + 0.5 * f32(i32(abs(n)) % 2)) - 0.5) * TAU / 8.0);
+    shine += lit * max(1.0 + 1.5 * rough, 0.0) * (1.0 - 0.75 * min(seam, 1.0));
+  }
+  var col = (ink * 5.5 + vec3f(1.6) * on) * line * on + ink * shine * on * params.bloom;
   // Two thin lines that lead the way.
   let rail = abs(abs(ang) - 1.93);
-  let wr = max(0.007, foot * 0.35);
-  col += mix(b, vec3f(1.0), 0.25) * exp(-pow(rail / wr, 2.0)) * 0.007 / wr * (0.35 + 1.4 * air);
-  // Concrete in rings, with a seam and stains.
-  let seam = smoothstep(0.03 + foot, 0.0, abs(abs(dz) - GAP * 0.5));
-  let plate = 0.75 + 0.35 * rough - 0.5 * seam;
-  col += ink * near_ * near_ * on * 0.34 * plate;
-  return col;
+  col += mix(b, vec3f(1.0), 0.25) * (drawn(rail, 0.006, foot * 0.6) + 0.03 * exp(-rail * 40.0) * params.bloom) * (0.35 + 1.4 * past(0.5, ago * 0.8));
+  return col * exp(-far * 0.022);
 }
 
 fn shade(uv: vec2f, px: vec2f) -> vec4f {
@@ -124,7 +141,7 @@ fn shade(uv: vec2f, px: vec2f) -> vec4f {
   let a = lamp(select(params.one, params.two, part % 2 != 0));
   let b = lamp(select(params.two, params.one, part % 2 != 0));
 
-  let r = reach(from_, way);
+  let r = reach(from_, way, 0.0, 34);
   var hit = from_ + way * r.x;
   let c = hit.xy - middle(hit.z);
   // How long a pixel is on the wall there.
@@ -132,30 +149,30 @@ fn shade(uv: vec2f, px: vec2f) -> vec4f {
   let foot = r.x * dot_ * 1.25 / slope;
   var col = vec3f(0.0);
   if (r.y < 0.5) {
-    let rough = gnoise(vec2f(atan2(c.x, c.y) * 5.0, hit.z * 2.3)) * 0.6 + gnoise(vec2f(atan2(c.x, c.y) * 19.0, hit.z * 9.0)) * 0.4 * smoothstep(0.12, 0.02, foot);
-    col = wall_light(hit, eye_z, foot, kind, a, b, rough);
+    col = wall_light(hit, eye_z, foot, kind, a, b, false);
   } else {
-    // A wet floor: it shows the lamps once more, in long streaks.
-    let wet = 0.5 + 0.5 * gnoise(vec2f(hit.x * 1.6, hit.z * 0.7));
-    let wave_ = vec2f(gnoise(vec2f(hit.x * 9.0, hit.z * 5.0)), gnoise(vec2f(hit.x * 6.0 + 9.0, hit.z * 1.7))) * vec2f(0.012, 0.030);
-    let back = normalize(vec3f(way.x + wave_.x, -way.y + wave_.y, way.z));
-    let s = reach(hit + vec3f(0.0, 0.004, 0.0), back);
+    // A wet floor: it shows the lamps once more, with slow ripples in it. It rises and falls with the tunnel, and so does
+    // what it mirrors.
+    let calm = 1.0 / (1.0 + r.x * 0.16);
+    let ripple = vec2f(sin(hit.z * 4.1 + 2.0 * sin(hit.x * 3.3)) + 0.6 * sin(hit.z * 9.7 - hit.x * 5.0 + 1.0),
+      sin(hit.x * 7.0 + 1.5 * sin(hit.z * 2.3)) + 0.5 * sin(hit.z * 6.3 + 2.0)) * vec2f(0.0060, 0.0085) * calm;
+    let tilt = params.curve * 0.03782 * cos(hit.z * 0.061 + 2.0);
+    let flat_ = normalize(vec3f(ripple.x, 1.0, ripple.y - tilt));
+    let back = reflect(way, flat_);
+    let s = reach(hit, back, 1.0, 18);
     let there = hit + back * s.x;
     let shine = pow(1.0 - clamp(back.y, 0.0, 1.0), 3.0);
-    let light = wall_light(there, eye_z, max((r.x + s.x) * dot_ * 1.6 / slope, 0.055), kind, a, b, 0.0);
-    col = light * mix(0.10, 0.62, shine) * mix(0.45, 1.0, smoothstep(0.35, 0.65, wet));
+    let wet = 0.72 + 0.28 * sin(hit.x * 1.3 + 1.7 * sin(hit.z * 0.43));
+    // What lies under the floor is not mirrored.
+    let over = there.y - middle(there.z).y + FLOOR;
+    let clear_ = mix(1.0, smoothstep(-0.02, 0.12, over), smoothstep(0.8, 3.5, s.x));
+    col = wall_light(there, eye_z, (r.x + s.x) * dot_ * 1.4 / slope, kind, a, b, true) * mix(0.10, 0.62, shine) * wet * clear_;
   }
-
-  // Haze hangs in it: far lamps drown in their own light.
-  let thick = 1.0 - exp(-r.x * 0.040);
-  let end_ = past(0.03, min(r.x / 26.0, 2.6));
-  col = mix(col, a * (0.012 + 0.20 * end_ * end_ * sound.alive + 0.20 * sound.drop), thick * 0.75);
-  // Bloom, from the picture before.
-  let before = glow(uv, 0.035).rgb;
-  let wide = glow(uv, 0.11).rgb;
-  col += (before * before * 0.24 + wide * wide * 0.075) * params.bloom;
   col = vec3f(1.0) - exp(-col * 1.35);
   let far = length((uv - 0.5) * vec2f(1.0, 0.85));
-  col *= 1.0 - 0.45 * smoothstep(0.32, 0.72, far);
-  return vec4f(clamp(linear_to_srgb(col) + grain(px, 0.014), vec3f(0.0), vec3f(1.0)), 1.0);
+  col *= 1.0 - 0.35 * smoothstep(0.32, 0.72, far);
+  let done = linear_to_srgb(col);
+  // The grain of film: in the light, hardly in the dark.
+  let g = grain(px, 0.10) * params.film * (0.10 + 0.9 * smoothstep(0.0, 0.35, luma(done))) * (1.0 - 0.6 * smoothstep(0.6, 1.0, luma(done)));
+  return vec4f(clamp(done + g, vec3f(0.0), vec3f(1.0)), 1.0);
 }

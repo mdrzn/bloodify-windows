@@ -39,6 +39,8 @@ priv fn State.extend_source(mut s: State, uri: str) {
 priv fn State.learn(mut s: State, move n: News, mut cmds: ui.Cmds<Msg>) {
     match move n {
         .SignedIn { name } => {
+            let of = number_of(name)
+            if !s.in_panel && !s.solo.done && s.keys_for != of && s.told_for != of { s.asks.push(.TryKeys) }
             s.who = .In { name }
             s.want_words()
             s.guest = false
@@ -49,6 +51,8 @@ priv fn State.learn(mut s: State, move n: News, mut cmds: ui.Cmds<Msg>) {
             // Songs of this Mac stay: they are read again.
             s.asks.push(.Folders(s.folders.clone()))
             s.who = .Out
+            s.keys_for = 0
+            s.told_for = 0
             s.orders.push(.Stop)
             s.playing = 0
             s.ready = .None
@@ -59,6 +63,8 @@ priv fn State.learn(mut s: State, move n: News, mut cmds: ui.Cmds<Msg>) {
             s.queue = Queue {}
             s.line_view = QueueTools {}
             s.lib = Library {}
+            s.found = Found {}
+            s.finds = []
             s.side_here([])
             s.home = []
             s.recent = []
@@ -90,16 +96,26 @@ priv fn State.learn(mut s: State, move n: News, mut cmds: ui.Cmds<Msg>) {
         .List { list, songs: xs } => {
             let uri = list.uri.clone()
             list.rows = s.settle_rows(list.rows, xs)
+            // The shelves come after the songs: until then the ones from before stand.
+            if list.shelves.is_empty() && s.lib.list(uri) is .Some(o) { list.shelves = o.shelves.clone() }
+            if list.banner.is_empty() && s.lib.list(uri) is .Some(o) {
+                list.banner = o.banner.clone()
+                list.listeners = o.listeners
+                list.about = if sort_of(uri) is .Artist { o.about.clone() } else { list.about }
+            }
             s.lib.fresh(list)
             if s.no_list == uri { s.no_list = "" }
+            if uri == LIKED || uri == s.place.key() { s.liked_fresh() }
             s.list_here(uri, mut cmds)
         }
         .More { uri, rows, songs: xs } => {
             let new = s.settle_rows(rows, xs)
             s.lib.more(uri, new)
+            if uri == LIKED { s.liked_fresh() }
             if s.queue.from == uri { s.extend_source(uri) }
             s.list_here(uri, mut cmds)
         }
+        .Shelf { of, shelf } => s.lib.shelved(of, shelf)
         .ListFailed { uri, why } => {
             if s.when_here is .Some((u, _)) && u == uri { s.when_here = .None }
             if !uri.is_empty() && s.place.key() == uri && s.lib.list(uri) is .None {
@@ -111,12 +127,26 @@ priv fn State.learn(mut s: State, move n: News, mut cmds: ui.Cmds<Msg>) {
             s.recent = without_liked(recent)
             s.home = [Shelf { name: x.name.clone(), cards: without_liked(x.cards) } for x in shelves]
         }
-        .Found { text, songs: xs, shelves, trouble } => {
-            if text != s.query.trim() { return }
+        .Found { text, from, songs: xs, shelves, more, trouble } => {
+            let asked = s.query.trim()
+            if from > 0 {
+                if text == s.found.text && !s.found.busy { s.found_more(from, xs, shelves, more && trouble.is_empty()) }
+                return
+            }
+            // While one goes on writing, what was found for the first letters shows, unless there is something nearer already.
+            let early = text != asked
+            if early && (!asked.starts_with(text) || !trouble.is_empty() || !s.found.busy || asked.starts_with(s.found.text) && s.found.text.len() > text.len()) { return }
             let at = [s.lib.songs.put(x.clone()) for x in xs]
-            s.found = Found { text, songs: at, shelves: [Shelf { name: x.name.clone(), cards: without_liked(x.cards) } for x in shelves], trouble }
+            s.found = Found { text, songs: at, shelves: [Shelf { name: x.name.clone(), cards: without_liked(x.cards) } for x in shelves], trouble, to: 10, more, busy: early }
+            if s.found.trouble.is_empty() { s.keep_found() }
+            if !early && s.find_only != "Songs" && (s.found_shelf() is .None) { s.find_only = "" }
+            s.find_more()
         }
         .Words { uri, words } => if s.words_of is .Some(k) && s.lib.songs.get(k).uri == uri { s.words = words }
+        .Credits { uri, lines, trouble } => if s.credits.uri == uri {
+            s.credits.lines = lines
+            s.credits.trouble = trouble
+        }
         .Made { ticket, marks, made } => {
             let names: Map<str, str> = Map.new()
             for (ours, theirs) in marks { names.insert(ours.clone(), theirs.clone()) }
@@ -161,6 +191,7 @@ priv fn State.learn(mut s: State, move n: News, mut cmds: ui.Cmds<Msg>) {
                 }
                 let _ = s.lib.fresh_side(p.lib.side)
             }
+            s.finds = []
             s.shelf_of = 0
             s.home = p.home
             s.recent = p.recent
@@ -176,6 +207,9 @@ priv fn State.learn(mut s: State, move n: News, mut cmds: ui.Cmds<Msg>) {
         }
         .Dressed(xs) => for (uri, cover, of) in xs { s.lib.dress(uri, cover, of) }
         .LookTrouble(why) => s.looks.trouble = why
+        .KeysGiven(yes) => if s.who is .In { name } {
+            if yes { s.keys_for = number_of(name) } else if !s.play.on && !s.solo.done && !s.solo.open && (s.halt is .None) { s.halt = .Some(Halt { refused: .Account, early: true }) }
+        }
         .Solo { state, hears } => s.solo_news(state, hears, mut cmds)
         .SoloKeyBad => {
             s.solo.state = .NeedsKey
@@ -183,6 +217,28 @@ priv fn State.learn(mut s: State, move n: News, mut cmds: ui.Cmds<Msg>) {
         }
     }
 }
+
+/// The next of each kind, behind those that are here.
+priv fn State.found_more(mut s: State, from: u64, xs: Vec<Song>, shelves: Vec<Shelf>, more: bool) {
+    s.found.coming = false
+    if from != s.found.to { return }
+    let had = s.found_n()
+    for x in xs {
+        let n = s.lib.songs.put(x.clone())
+        if !s.found.songs.contains(n) { s.found.songs.push(n) }
+    }
+    for x in shelves {
+        let k = s.found.shelves.find_index({ o => o.name == x.name }) ?? continue
+        for c in x.cards { if !s.found.shelves[k].cards.any({ o => o.uri == c.uri }) { s.found.shelves[k].cards.push(c.clone()) } }
+    }
+    s.found.to = from + 50
+    // The other kinds may go on, but of this one there is no more.
+    s.found.more = more && s.found_n() > had
+    s.keep_found()
+    s.find_more()
+}
+/// How many there are of the kind that fills the page.
+priv fn State.found_n(s: State) -> u64 { if s.found_shelf() is .Some(x) { x.cards.len() } else { s.found.songs.len() } }
 
 priv fn State.list_here(mut s: State, uri: str, mut cmds: ui.Cmds<Msg>) {
     if s.place.key() == uri { s.sift() }
@@ -206,7 +262,8 @@ const WAIT_MOST: u64 = 30
 pub const WAIT_LONG: u64 = 3
 
 fn State.waited(mut s: State) {
-    if !s.play.loading { return }
+    // Paused, nothing begins, however long it takes.
+    if !s.play.loading || !s.play.on { return }
     s.play.waited += 1
     if s.play.waited < WAIT_MOST { return }
     s.orders.push(.Stop)

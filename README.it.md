@@ -2,9 +2,21 @@
 
 [**Scarica la preview per Windows x64 (3,41 MiB)**](https://github.com/mdrzn/bloodify-windows/releases/download/v0.1.0-preview.4/Bloodify-Windows-0.1.0-preview.4-x64.zip) · [Note di rilascio e checksum](https://github.com/mdrzn/bloodify-windows/releases/tag/v0.1.0-preview.4) · [App originale per Mac](https://github.com/awesamarth/bloodify)
 
-Questo progetto porta su Windows [Bloodify di Samarth](https://github.com/awesamarth/bloodify/tree/6ea7aed1316502c939a04c16e67d385d08872a8b), un lettore Spotify scritto in [Blood](https://github.com/anomalyco/blood). È un port indipendente. L’interfaccia usa Direct3D 12 e DirectWrite. L’audio raggiunge il dispositivo di uscita di Windows tramite WASAPI.
+Questo progetto porta su Windows [Bloodify di Samarth](https://github.com/awesamarth/bloodify/tree/cbca4f549961171485ee5fec2ccff5d5eca50275), un lettore Spotify scritto in [Blood](https://github.com/anomalyco/blood). È un port indipendente. L’interfaccia usa Direct3D 12 e DirectWrite. L’audio raggiunge il dispositivo di uscita di Windows tramite WASAPI.
 
 ![Bloodify su Windows con i brani preferiti, i comandi di riproduzione e il pannello Now Playing](docs/windows-library.png)
+
+### Novità in questo ramo
+
+Il download in alto è ancora la Preview 4. Questo ramo integra le modifiche di [Bloodify 0.2.4](https://github.com/awesamarth/bloodify/releases/tag/v0.2.4) e la [correzione successiva che riduce l’uso della CPU durante le richieste a Spotify](https://github.com/awesamarth/bloodify/commit/cbca4f549961171485ee5fec2ccff5d5eca50275).
+
+Premi **Ctrl+L** e inizia a scrivere. Puoi filtrare per brani, artisti, album, playlist e podcast. La pagina di un artista mostra ascoltatori mensili, biografia e brani che ti piacciono, quando disponibili. Trovi i crediti nel menu del brano e tutte le scorciatoie premendo **?**.
+
+Puoi impostare la riproduzione casuale per ogni playlist, album o artista. In una playlist in ordine normale, il pulsante Precedente risale di una riga. Il lettore tiene in memoria meno dati già presenti sul disco e conserva la lettura anticipata opzionale per la forma d’onda.
+
+#### Passaggio tra versioni Windows
+
+Questo port e la beta Windows di Samarth usano entrambi `%LOCALAPPDATA%\Bloodify`. Chiudi entrambe le app e fai una copia privata della cartella prima di passare da una versione all’altra. Una versione può sovrascrivere le impostazioni e la coda dell’altra. La copia contiene anche i dati di accesso.
 
 ## Primi passi
 
@@ -137,7 +149,7 @@ Un [test di riproduzione di un'ora](windows/playback.csv) ciclico ha attraversat
 
 Windows protegge il login salvato con DPAPI per l'utente Windows corrente. I file risiedono sotto `%LOCALAPPDATA%\Bloodify`. L'app salva impostazioni, stato della libreria e coda lì, con copertine e dati delle tracce sotto `cache`. La cache delle tracce integrata ha un budget di 500 MB.
 
-Per rimuovere l'app, disconnettersi in Impostazioni, chiudere Bloodify dalla barra delle applicazioni, poi eliminare la cartella estratta e il directory dei dati locali. Se hai installato Soloist, [rimuovi la sua chiave salvata e i dati](soloist/README.md) prima.
+Per rimuovere l'app, disconnettersi in Impostazioni, chiudere Bloodify dalla barra delle applicazioni, poi eliminare la cartella estratta e la cartella dei dati locali. Se hai installato Soloist, [rimuovi la sua chiave salvata e i dati](soloist/README.md) prima.
 
 ## Compilazione dai sorgenti
 

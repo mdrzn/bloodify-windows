@@ -33,11 +33,13 @@ pub struct Saved {
     /// Soloist: 1 agreed to, 2 set up, 3 in use; and whether it is heard through us: 1 yes, 2 no.
     pub solo: u64 = 0
     pub solo_hears: u64 = 0
+    pub keys_for: str = ""
+    pub told_for: str = ""
     pub searches: Vec<str> = []
     pub kind: u64 = 0
     pub whose: u64 = 0
     pub by: u64 = 0
-    pub shape: u64 = 0
+    pub shape: u64 = 1
     pub open: Vec<str> = []
     pub side_wide: f64 = 320.0
     pub side_small: bool = false
@@ -61,6 +63,7 @@ pub struct Saved {
     pub at_ms: u64 = 0
     pub songs: Vec<Song> = []
     pub sorts: Vec<SortKept> = []
+    pub shuffled: Vec<str> = []
     /// `State.went`
     pub went: Vec<u64> = []
 }
@@ -92,8 +95,9 @@ pub fn State.saved(s: State) -> Saved {
         kind: KINDS.find_index({ x => x == s.browse.kind }) ?? 0, whose: match s.browse.whose { .Anyone => 0, .Mine => 1, .Spotify => 2 }, by: ORDERS.find_index({ x => x == s.browse.by }) ?? 0, shape: SHAPES.find_index({ x => x == s.browse.shape }) ?? 0,
         open: [x.clone() for x in s.browse.open.items_view()], side_wide: s.side_wide.to_f64(), side_small: s.side_small, right_wide: s.right_wide.to_f64(),
         look: if s.looks.at < s.looks.all.len() { s.looks.all[s.looks.at].id.clone() } else { s.look_wanted.clone() },
-        folders: s.folders.clone(), guest: s.guest, solo: if s.solo.on { 3 } else if s.solo.done { 2 } else if s.solo.begun { 1 } else { 0 }, solo_hears: match s.solo.settled { .Yes => 1, .No => 2, _ => 0 }, searches: s.searches.clone(), from: s.queue.from.clone(), from_name: s.queue.from_name.clone(), at_ms: s.play.at_ms, went: [x for x in s.went],
+        folders: s.folders.clone(), guest: s.guest, solo: if s.solo.on { 3 } else if s.solo.done { 2 } else if s.solo.begun { 1 } else { 0 }, keys_for: "${s.keys_for}", told_for: "${s.told_for}", solo_hears: match s.solo.settled { .Yes => 1, .No => 2, _ => 0 }, searches: s.searches.clone(), from: s.queue.from.clone(), from_name: s.queue.from_name.clone(), at_ms: s.play.at_ms, went: [x for x in s.went],
     }
+    x.shuffled = [u.clone() for u in s.shuffled.items_view()]
     for u in s.sorts.keys_view() { if s.sorts.get_cloned(u) is .Some(o) { x.sorts.push(SortKept { list: u.clone(), by: COLS.find_index({ c => c == o.by }) ?? 0, down: o.down }) } }
     for b in s.eq.bands { x.eq.push(b) }
     for k in s.looks.set.keys_view() { x.sliders.push(Moved { name: k.clone(), to: (s.looks.set.get_cloned(k) ?? 0.0).to_f64() }) }
@@ -156,6 +160,7 @@ pub fn State.restore(mut s: State, x: Saved) {
     let at = std.f32.clamp(x.volume.to_f32(), 0.0, 1.0)
     s.volume = if x.taper == 0 { place_of_loudness(at * at) } else { at }
     for o in x.sorts { if o.by < COLS.len() { s.sorts.insert(o.list.clone(), Sorted { by: COLS[o.by], down: o.down }) } }
+    for u in x.shuffled { s.shuffled.insert(u.clone()) }
     s.zoom = std.f32.clamp(x.zoom.to_f32(), 0.8, 1.8)
     s.eq_on = x.eq_on
     s.preset = x.preset
@@ -183,6 +188,8 @@ pub fn State.restore(mut s: State, x: Saved) {
     s.folders = x.folders.clone()
     s.guest = x.guest
     s.solo = SoloView { begun: x.solo > 0, done: x.solo > 1, on: x.solo == 3, settled: if x.solo_hears == 1 { .Yes } else if x.solo_hears == 2 { .No } else { .Unknown } }
+    s.keys_for = std.num.parse_u64(x.keys_for) ?? 0
+    s.told_for = std.num.parse_u64(x.told_for) ?? 0
     if x.guest { s.who = .Guest }
     s.searches = x.searches.clone()
     let context: Vec<u32> = []
@@ -201,7 +208,8 @@ pub fn State.restore(mut s: State, x: Saved) {
         // The user can build a queue before pressing Play for the first time.
         for u in x.mine { if s.lib.songs.find(u) is .Some(k) { s.queue.add([k]) } }
     }
-    s.place = match x.place { "home" => .Home, "search" => .Home, "settings" => .Home, "customize" => .Home, u if u == BOOKMARKS => .Home, "equalizer" => .Home, u => .List(u.clone()) }
+    s.place = match x.place { "home" => .Home, "search" => .Home, "settings" => .Home, "customize" => .Home, u if u == BOOKMARKS => .Home, "equalizer" => .Home, u => { let part = u.split("|")
+        .List(if part.len() > 2 && part[0] == "shelf" { part[1].clone() } else if u.starts_with(LIKED_BY) { u.replace(LIKED_BY, "") } else { u.clone() }) } }
 }
 
 /// The library for the next start. Long lists keep their first two thousand songs: the rest comes with the refresh.
@@ -212,7 +220,7 @@ pub fn State.kept(s: State) -> Kept {
     let all = [u.clone() for u in s.lib.lists.keys() if !s.seen.contains(u)]
     for u in s.seen { all.push(u.clone()) }
     for uri in all {
-        if uri == BOOKMARKS || uri == LOCAL || uri.starts_with("bloodify:radio") || uri.starts_with("bloodify:new") { continue }
+        if uri == BOOKMARKS || uri == LOCAL || uri.starts_with("bloodify:radio") || uri.starts_with("bloodify:new") || uri.starts_with(LIKED_BY) { continue }
         let .Some(l) = s.lib.lists.get_view(uri) else { continue }
         let rows: Vec<Row> = []
         for i in 0..std.num.min(l.rows.len(), 2000) {
@@ -225,7 +233,7 @@ pub fn State.kept(s: State) -> Kept {
             }
             rows.push(Row { song: n, mark: r.mark.clone(), added_ms: r.added_ms })
         }
-        k.lists.push(List { uri: l.uri.clone(), name: l.name.clone(), by: l.by.clone(), by_uri: l.by_uri.clone(), about: l.about.clone(), note: l.note.clone(), cover: l.cover.clone(), made: l.made, rows, total: l.total, can_edit: l.can_edit, can_rename: l.can_rename, shelves: l.shelves.clone() })
+        k.lists.push(List { uri: l.uri.clone(), name: l.name.clone(), by: l.by.clone(), by_uri: l.by_uri.clone(), about: l.about.clone(), note: l.note.clone(), cover: l.cover.clone(), banner: l.banner.clone(), listeners: l.listeners, made: l.made, rows, total: l.total, can_edit: l.can_edit, can_rename: l.can_rename, shelves: l.shelves.clone() })
     }
     k
 }

@@ -231,12 +231,14 @@ void bl_art(const uint8_t *rgba, uint64_t n, uint32_t side) {
 
 // Closing puts the window away and the music plays on; the Dock, the Window menu or opening the app again brings it back.
 // The toolkit would end the program, so its delegates' answers are ours for these two. ⌘Q stays the toolkit's.
+static void away(bool gone);
 static BOOL put_away(id self, SEL _cmd, NSWindow *w) {
     (void)self; (void)_cmd;
     if (w.styleMask & NSWindowStyleMaskFullScreen) [w toggleFullScreen:nil];
     else {
         [w orderOut:nil];
         atomic_store(&g_visible, false);
+        away(true);
         if (bl_testing) bl_testing = 2;
     }
     return NO;
@@ -264,8 +266,84 @@ static BOOL not_by_itself(id self, SEL _cmd) { (void)self; (void)_cmd; return NO
 // asks for three before we get to see the layer, and one that was made is never given back.
 static void (*g_count)(id, SEL, NSUInteger);
 static void two(id s, SEL c, NSUInteger n) { (void)n; g_count(s, c, 2); }
+
+// Letters and symbols go into the toolkit's atlases when they are first drawn, by copies on the GPU. For any such copy macOS
+// lends a program 40 MB more than for drawing alone, for seconds, and while one scrolls nearly every picture has some. The
+// processor puts them there itself, for less than it takes to ask the GPU.
+@interface BlCopies : NSObject { @public id<MTLCommandBuffer> buffer; id<MTLBlitCommandEncoder> real; } @end
+static id<MTLBlitCommandEncoder> (*g_blit)(id, SEL);
+static id<MTLRenderCommandEncoder> (*g_render)(id, SEL, MTLRenderPassDescriptor *);
+static void (*g_commit)(id, SEL);
+static id<MTLTexture> (*g_texture)(id, SEL, MTLTextureDescriptor *) NS_RETURNS_RETAINED;
+// What the window's thread asked of the GPU last: nothing is changed under a picture that is still being drawn.
+static __weak id<MTLCommandBuffer> g_asked;
+// So many lines of the letters' atlas are in use.
+static NSUInteger g_lines;
+@implementation BlCopies
+- (void)copyFromBuffer:(id<MTLBuffer>)f sourceOffset:(NSUInteger)at sourceBytesPerRow:(NSUInteger)row sourceBytesPerImage:(NSUInteger)all sourceSize:(MTLSize)s
+             toTexture:(id<MTLTexture>)t destinationSlice:(NSUInteger)slice destinationLevel:(NSUInteger)level destinationOrigin:(MTLOrigin)o {
+    if (t.buffer && f.contents) {
+        [g_asked waitUntilCompleted];
+        if (t.pixelFormat == MTLPixelFormatR8Unorm) g_lines = MAX(g_lines, o.y + s.height);
+        [t replaceRegion:(MTLRegion){ o, s } mipmapLevel:level slice:slice withBytes:(const uint8_t *)f.contents + at bytesPerRow:row bytesPerImage:all];
+    } else [[self forwardingTargetForSelector:_cmd] copyFromBuffer:f sourceOffset:at sourceBytesPerRow:row sourceBytesPerImage:all sourceSize:s toTexture:t destinationSlice:slice destinationLevel:level destinationOrigin:o];
+}
+- (void)endEncoding { [real endEncoding]; }
+- (id)forwardingTargetForSelector:(SEL)c { (void)c; if (!real) real = g_blit(buffer, @selector(blitCommandEncoder)); return real; }
+@end
+static id copies(id<MTLCommandBuffer> b, SEL c) {
+    if (!NSThread.isMainThread) return g_blit(b, c);
+    BlCopies *x = [[BlCopies alloc] init];
+    x->buffer = b;
+    return x;
+}
+static void commit(id b, SEL c) { if (NSThread.isMainThread) g_asked = b; g_commit(b, c); }
+
+// The atlases and the covers lie in plain memory, row after row. In the GPU's own order their sides are rounded up: a cover
+// of 96 pixels would take 80 KB instead of 48.
+static NS_RETURNS_RETAINED id<MTLTexture> texture(id<MTLDevice> d, SEL c, MTLTextureDescriptor *t) {
+    NSUInteger bytes = t.pixelFormat == MTLPixelFormatR8Unorm ? 1 : t.pixelFormat == MTLPixelFormatRGBA8Unorm_sRGB || t.pixelFormat == MTLPixelFormatBGRA8Unorm ? 4 : 0;
+    if (!NSThread.isMainThread || !bytes || t.textureType != MTLTextureType2D || t.mipmapLevelCount != 1 || t.sampleCount != 1) return g_texture(d, c, t);
+    NSUInteger to = [d minimumLinearTextureAlignmentForPixelFormat:t.pixelFormat], row = (t.width * bytes + to - 1) / to * to;
+    t = [t copy];
+    t.storageMode = MTLStorageModeShared;
+    return [[d newBufferWithLength:row * t.height options:MTLResourceStorageModeShared] newTextureWithDescriptor:t offset:0 bytesPerRow:row] ?: g_texture(d, c, t);
+}
+// The letters' atlas is cleared by a drawing without anything in it, which would come after our copies. A new one is clean,
+// and later it is wiped as far as it was used.
+static id render(id<MTLCommandBuffer> b, SEL c, MTLRenderPassDescriptor *p) {
+    id<MTLTexture> t = p.colorAttachments[0].texture;
+    if (NSThread.isMainThread && t.buffer && t.pixelFormat == MTLPixelFormatR8Unorm && p.colorAttachments[0].loadAction == MTLLoadActionClear) {
+        static id<MTLTexture> none;
+        if (!none) {
+            MTLTextureDescriptor *n = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:t.pixelFormat width:1 height:1 mipmapped:NO];
+            n.usage = MTLTextureUsageRenderTarget;
+            none = g_texture(b.device, @selector(newTextureWithDescriptor:), n);
+        }
+        [g_asked waitUntilCompleted];
+        memset(t.buffer.contents, 0, g_lines * t.bufferBytesPerRow);
+        g_lines = 0;
+        p = [p copy];
+        p.colorAttachments[0].texture = none;
+    }
+    return g_render(b, c, p);
+}
+static void *instead(id of, SEL c, IMP f) {
+    Method m = class_getInstanceMethod([of class], c);
+    return (void *)class_replaceMethod([of class], c, f, method_getTypeEncoding(m)) ?: (void *)class_getMethodImplementation([of superclass], c);
+}
 void bl_before(void) {
-    if (!g_count) g_count = (void (*)(id, SEL, NSUInteger))method_setImplementation(class_getInstanceMethod(CAMetalLayer.class, @selector(setMaximumDrawableCount:)), (IMP)two);
+    if (g_count) return;
+    g_count = (void (*)(id, SEL, NSUInteger))method_setImplementation(class_getInstanceMethod(CAMetalLayer.class, @selector(setMaximumDrawableCount:)), (IMP)two);
+    @autoreleasepool {
+        id<MTLDevice> d = MTLCreateSystemDefaultDevice();
+        id<MTLCommandBuffer> b = [[d newCommandQueue] commandBuffer];
+        if (!b) return;
+        g_commit = instead(b, @selector(commit), (IMP)commit);
+        g_texture = instead(d, @selector(newTextureWithDescriptor:), (IMP)texture);
+        g_render = instead(b, @selector(renderCommandEncoderWithDescriptor:), (IMP)render);
+        g_blit = instead(b, @selector(blitCommandEncoder), (IMP)copies);
+    }
 }
 
 // ---- while AppKit keeps the thread to itself
@@ -452,6 +530,51 @@ static id sheet_for(CAMetalLayer *l, size_t w, size_t h) {
     free_.layer = l;
     return free_;
 }
+
+// ---- pictures that nobody looks at
+//
+// The window keeps two or three pictures of its size, 19 MB each on a Retina screen, and shows one of them. When nothing was
+// drawn for a second macOS may have the memory of the others; the next one that is drawn on is ours again, drawn anew whole.
+static NSMutableArray *g_pictures; // IOSurfaces, the one that was drawn on last at the end
+static NSMutableSet *g_lent;
+static uint64_t g_drew;
+static bool g_waits, g_away;
+static bool lent(id s, bool on) {
+    uint32_t was = kIOSurfacePurgeableNonVolatile;
+    if (on) [g_lent addObject:s];
+    else if ([g_lent containsObject:s]) [g_lent removeObject:s];
+    else return true;
+    IOSurfaceSetPurgeable((__bridge IOSurfaceRef)s, on ? kIOSurfacePurgeableVolatile : kIOSurfacePurgeableNonVolatile, &was);
+    return was != kIOSurfacePurgeableEmpty;
+}
+static void lend(void) {
+    uint64_t rest = clock_gettime_nsec_np(CLOCK_UPTIME_RAW) - g_drew;
+    if (rest < NSEC_PER_SEC) { dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(NSEC_PER_SEC - rest)), dispatch_get_main_queue(), ^{ lend(); }); return; }
+    g_waits = false;
+    for (id s in g_pictures) if (g_away || (s != g_pictures.lastObject && !IOSurfaceIsInUse((__bridge IOSurfaceRef)s))) lent(s, true);
+}
+static void lend_soon(void) { if (!g_waits) { g_waits = true; lend(); } }
+// The window went away, or comes back: then the picture it shows is lent too, or asked for again and drawn if it is gone.
+static void away(bool gone) {
+    if (g_away == gone) return;
+    g_away = gone;
+    if (gone) { lend_soon(); return; }
+    if (g_pictures.count && !lent(g_pictures.lastObject, false)) bl_redraw = 1;
+}
+static id drew(id<CAMetalDrawable> d) {
+    id s = (__bridge id)d.texture.iosurface;
+    if (!s) return d;
+    if (!g_pictures) { g_pictures = [NSMutableArray array]; g_lent = [NSMutableSet set]; }
+    lent(s, false);
+    [g_pictures removeObjectIdenticalTo:s];
+    // Those of another size are the layer's no more.
+    size_t w = d.texture.width, h = d.texture.height;
+    for (NSUInteger i = g_pictures.count; i-- > 0;) if (IOSurfaceGetWidth((__bridge IOSurfaceRef)g_pictures[i]) != w || IOSurfaceGetHeight((__bridge IOSurfaceRef)g_pictures[i]) != h) { [g_lent removeObject:g_pictures[i]]; [g_pictures removeObjectAtIndex:i]; }
+    [g_pictures addObject:s];
+    g_drew = clock_gettime_nsec_np(CLOCK_UPTIME_RAW);
+    lend_soon();
+    return d;
+}
 static id picture(CAMetalLayer *l, SEL c) {
     if (g_live && l.presentsWithTransaction && l.superlayer) {
         CGSize s = l.drawableSize;
@@ -465,7 +588,7 @@ static id picture(CAMetalLayer *l, SEL c) {
         g_sheets = nil;
         dispatch_async(dispatch_get_main_queue(), ^{ [CATransaction begin]; [CATransaction setDisableActions:YES]; [old removeFromSuperlayer]; [CATransaction commit]; });
     }
-    return g_picture(l, c);
+    return drew(g_picture(l, c));
 }
 static void live(bool on) {
     if (g_live == on) return;
@@ -499,6 +622,9 @@ void bl_size(double *w, double *h) {
     *w = s.width; *h = s.height;
 }
 
+// How many copies the clipboard had seen when the person went to get a key; -1 while nobody does.
+static NSInteger g_copies = -1;
+
 int32_t bl_setup(uint64_t host) {
     @autoreleasepool {
         atomic_store(&g_host, host);
@@ -522,8 +648,15 @@ int32_t bl_setup(uint64_t host) {
             [g_window setFrameAutosaveName:@"Bloodify"];
         }
         [NSNotificationCenter.defaultCenter addObserver:g_menu selector:@selector(seen:) name:NSWindowDidChangeOcclusionStateNotification object:g_window];
+        [NSNotificationCenter.defaultCenter addObserverForName:NSApplicationDidBecomeActiveNotification object:nil queue:nil usingBlock:^(NSNotification *x) { (void)x; if (g_copies >= 0) say(41, 0); }];
         class_replaceMethod([(NSObject *)g_window.delegate class], @selector(windowShouldClose:), (IMP)put_away, "c@:@");
         class_replaceMethod([(NSObject *)NSApp.delegate class], @selector(applicationShouldHandleReopen:hasVisibleWindows:), (IMP)bring_back, "c@:@c");
+        // The two buttons on the side of a mouse: back and forward.
+        [NSEvent addLocalMonitorForEventsMatchingMask:NSEventMaskOtherMouseDown handler:^NSEvent *(NSEvent *e) {
+            if (e.window != g_window || (e.buttonNumber != 3 && e.buttonNumber != 4)) return e;
+            say(e.buttonNumber == 3 ? 42 : 43, 0);
+            return nil;
+        }];
         follow_appkit();
         build_menus();
         if (!bl_testing) { take_media_keys(); bl_hear_others(pause_for_others); }
@@ -555,6 +688,7 @@ void bl_fullscreen(void) { [g_window toggleFullScreen:nil]; }
 void bl_hide_pointer(void) { [NSCursor setHiddenUntilMouseMoves:YES]; }
 void bl_front(void) {
     if (g_window.miniaturized) [g_window deminiaturize:nil];
+    away(false);
     [g_window makeKeyAndOrderFront:nil];
     [NSApp activateIgnoringOtherApps:YES];
     atomic_store(&g_visible, true);
@@ -566,6 +700,29 @@ void bl_copy(const uint8_t *s, uint64_t n) {
     [NSPasteboard.generalPasteboard clearContents];
     [NSPasteboard.generalPasteboard setString:str(s, n) forType:NSPasteboardTypeString];
 }
+int32_t bl_still(void) { return NSWorkspace.sharedWorkspace.accessibilityDisplayShouldReduceMotion; }
+
+// ---- a key from the clipboard
+//
+// Since macOS 15.4 a program that reads the clipboard by itself makes macOS ask the person. The count of copies may be looked
+// at without that: so nothing is read unless something was copied after they went to get a key, and then once.
+// A test has a board of its own.
+static NSPasteboard *board(void) { return bl_testing ? [NSPasteboard pasteboardWithName:@"bloodify-test"] : NSPasteboard.generalPasteboard; }
+void bl_key_watch(void) { g_copies = board().changeCount; }
+uint64_t bl_key_copied(uint8_t *out, uint64_t n) {
+    NSPasteboard *b = board();
+    if (g_copies < 0 || b.changeCount == g_copies) return 0;
+    g_copies = b.changeCount;
+    if (@available(macOS 15.4, *)) if (b.accessBehavior == NSPasteboardAccessBehaviorAlwaysDeny) return 0;
+    if (![b availableTypeFromArray:@[NSPasteboardTypeString]]) return 0;
+    NSString *t = [[b stringForType:NSPasteboardTypeString] stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
+    if (!t || [t rangeOfString:@"^spak_[A-Za-z0-9_.~+/=-]{12,400}$" options:NSRegularExpressionSearch].location == NSNotFound) return 0;
+    NSData *d = [t dataUsingEncoding:NSUTF8StringEncoding];
+    if (d.length > n) return 0;
+    memcpy(out, d.bytes, d.length);
+    return d.length;
+}
+
 int32_t bl_pid(void) { return getpid(); }
 
 // The last steps on the way to a song, and when: any thread may tell one.
@@ -766,16 +923,21 @@ double bl_pointer_up(void) {
 
 // ---- textures the visuals are drawn on; the window shows them
 
+// The window reads a picture as sRGB, and brightens it once more when it is not marked so. The visuals write finished sRGB
+// values, so each of the n / 2 textures is made as sRGB for the window, and has a plain view to be drawn through: out holds
+// the textures, then their views.
 int32_t bl_textures(uint64_t w, uint64_t h, uint64_t *out, uint64_t n) {
     @autoreleasepool {
         id<MTLDevice> d = MTLCreateSystemDefaultDevice();
-        MTLTextureDescriptor *t = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:MTLPixelFormatBGRA8Unorm width:w height:h mipmapped:NO];
-        t.usage = MTLTextureUsageRenderTarget | MTLTextureUsageShaderRead;
+        MTLTextureDescriptor *t = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:MTLPixelFormatBGRA8Unorm_sRGB width:w height:h mipmapped:NO];
+        t.usage = MTLTextureUsageRenderTarget | MTLTextureUsageShaderRead | MTLTextureUsagePixelFormatView;
         t.storageMode = MTLStorageModePrivate;
-        for (uint64_t i = 0; i < n; i++) {
+        for (uint64_t i = 0; i < n / 2; i++) {
             id<MTLTexture> x = [d newTextureWithDescriptor:t];
-            if (!x) return 0;
+            id<MTLTexture> plain = [x newTextureViewWithPixelFormat:MTLPixelFormatBGRA8Unorm];
+            if (!x || !plain) return 0;
             out[i] = (uint64_t)(uintptr_t)(__bridge_retained void *)x;
+            out[i + n / 2] = (uint64_t)(uintptr_t)(__bridge_retained void *)plain;
         }
         return 1;
     }

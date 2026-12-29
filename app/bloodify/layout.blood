@@ -24,6 +24,11 @@ pub const NAME_H: f32 = 64.0
 pub const ROW: f32 = 60.0
 pub const HEAD: f32 = 34.0
 pub const HERO: f32 = 380.0
+/// An artist's page has a wide picture there.
+pub const ARTIST_HERO: f32 = 480.0
+pub const SEE_H: f32 = 64.0
+/// The line "Popular" over an artist's songs.
+pub const POPULAR_H: f32 = 74.0
 pub const LINE_ROW: f32 = 60.0
 /// Above the first song in the queue's panel.
 pub const LINE_TOP: f32 = 188.0
@@ -153,6 +158,40 @@ priv fn State.shelf_target(s: State, d: Drag) -> Target {
 pub fn State.inner_w(s: State) -> f32 { s.main_w() - 64.0 }
 pub fn State.main_h(s: State) -> f32 { s.h - BAR_H }
 
+/// On an artist's page, the line with how many of their songs are liked.
+pub const LIKED_H: f32 = 74.0 + 88.0 + 32.0
+pub fn State.on_artist(s: State) -> bool { if s.place is .List(u) { sort_of(u) is .Artist } else { false } }
+pub fn State.hero_h(s: State) -> f32 { if s.on_artist() { ARTIST_HERO } else { HERO } }
+/// What stands between an artist's songs and albums: the way to more popular songs, and to the liked ones.
+pub fn State.sees_more(s: State) -> bool { s.on_artist() && s.filter.is_empty() && (if s.open_list() is .Some(l) { l.rows.len() > 5 } else { false }) }
+/// A few lines about them, at the foot of the page.
+pub const LIFE_H: f32 = 62.0 + 72.0 + 40.0
+pub fn State.sees_life(s: State) -> bool { s.on_artist() && (if s.open_list() is .Some(l) { !l.about.is_empty() } else { false }) }
+pub fn State.sees_liked(s: State) -> bool { s.on_artist() && s.liked_here > 0 }
+
+/// The credits' lines, one under the other, and the room they have.
+pub fn credit_h(l: CreditLine) -> f32 { if l.head { 52.0 } else if l.roles.is_empty() { 32.0 } else { 50.0 } }
+pub fn credits_h(ls: Vec<CreditLine>) -> f32 {
+    let h: f32 = 0.0
+    for l in ls { h += credit_h(l) }
+    h
+}
+pub fn State.credits_room(s: State) -> f32 { std.f32.min(std.f32.max(credits_h(s.credits.lines), 120.0), std.f32.max(s.h - 210.0, 160.0)) }
+
+/// Above what was found: the chips that narrow it to one kind.
+pub const FIND_HERO: f32 = TOP_H + 48.0
+/// The kind that what was found is narrowed to, unless it is the songs.
+pub fn State.found_shelf(s: State) -> Option<view Shelf> from { s } {
+    for i in 0..s.found.shelves.len() { if s.found.shelves[i].name == s.find_only { return s.found.shelves.get_view(i) } }
+    .None
+}
+
+/// The shelf the page shows all of.
+pub fn State.open_shelf(s: State) -> Option<view Shelf> from { s } {
+    if s.place is .Shelf { of, name } && s.lib.list(of) is .Some(l) { for i in 0..l.shelves.len() { if l.shelves[i].name == name { return l.shelves.get_view(i) } } }
+    .None
+}
+
 /// The list the page shows, with its songs.
 pub fn State.open_list(s: State) -> Option<view List> from { s } {
     if s.place is .List(uri) { return s.lib.list(uri) }
@@ -160,9 +199,9 @@ pub fn State.open_list(s: State) -> Option<view List> from { s } {
 }
 
 pub fn State.row_count(s: State) -> u64 {
-    if s.place is .Search { return if s.found.whole { s.found.songs.len() } else { std.num.min(s.found.songs.len(), 5) } }
+    if s.place is .Search { return match s.find_only { "" => std.num.min(s.found.songs.len(), 5), "Songs" => s.found.songs.len(), _ => 0 } }
     if !s.filter.is_empty() { return s.matches.len() }
-    if s.open_list() is .Some(l) { l.rows.len() } else { 0 }
+    if s.open_list() is .Some(l) { if s.on_artist() && !s.popular_all { std.num.min(l.rows.len(), 5) } else { l.rows.len() } } else { 0 }
 }
 
 /// Row `i` of the page as a row of its list.
@@ -189,15 +228,30 @@ pub fn State.page(s: State) -> Page {
         .Home => Page { hero: s.home_hero(), shelves: [shelf_height(w, x.cards.len(), false) for x in s.home] }
         .Search => {
             if !s.found.trouble.is_empty() { return Page { hero: 420.0 } }
-            Page { hero: PAGE_TOP, head: if s.found.songs.is_empty() { 0.0 } else { 58.0 }, row_h: s.row_height(), rows: s.row_count(), shelves: if s.found.whole { [] } else { [shelf_height(w, x.cards.len(), false) for x in s.found.shelves] } }
+            // One kind fills the page, each line of covers a block; else a few of each.
+            if !s.find_only.is_empty() {
+                let (k, size) = cards(w)
+                let n = if s.found_shelf() is .Some(x) { x.cards.len() } else { 0 }
+                return Page { hero: FIND_HERO + 16.0, row_h: s.row_height(), rows: s.row_count(), shelves: [size + 74.0 for _ in 0..(n + k - 1) / k], end: if s.found.coming { 112.0 } else { 48.0 } }
+            }
+            Page { hero: FIND_HERO, head: if s.found.songs.is_empty() { 0.0 } else { 58.0 }, row_h: s.row_height(), rows: s.row_count(), shelves: [shelf_height(w, x.cards.len(), false) for x in s.found.shelves] }
         }
         .Equalizer => Page { hero: 664.0 }
+        // Each line of covers is a block, so that only those in view are made.
+        .Shelf { .. } => {
+            let (k, size) = cards(w)
+            let n = if s.open_shelf() is .Some(x) { x.cards.len() } else { 0 }
+            Page { hero: PAGE_TOP + 96.0, shelves: [size + 74.0 for _ in 0..(n + k - 1) / k] }
+        }
         .Customize => Page { hero: CUSTOM_HEIGHT + (if std.os.target_os() == 2 { 62.0 } else { 0.0 }) + if s.mods.wave { WAVE_OPTIONS_HEIGHT } else { 0.0 } }
-        .Settings => Page { hero: (if std.os.target_os() == 2 { 1483.0 + (if s.in_panel { 0.0 } else { 69.0 + s.outputs.extra() }) } else { 1552.0 }) + s.folders.len().to_f32() * 40.0 }
+        .Settings => Page { hero: (if std.os.target_os() == 2 { 1483.0 + (if s.in_panel { 0.0 } else { 69.0 + 4.0 * 30.0 + s.outputs.extra() }) } else { 1552.0 }) + s.folders.len().to_f32() * 40.0 }
         .List(_) => {
             let shelves: Vec<f32> = []
-            if s.open_list() is .Some(l) { shelves = [shelf_height(w, x.cards.len(), true) for x in l.shelves] }
-            Page { hero: HERO, head: if s.open_list() is .Some(_) { HEAD } else { 0.0 }, row_h: s.row_height(), rows: s.row_count(), shelves }
+            if s.sees_more() { shelves.push(SEE_H) }
+            if s.sees_liked() { shelves.push(LIKED_H) }
+            if s.open_list() is .Some(l) { for x in l.shelves { shelves.push(shelf_height(w, x.cards.len(), false)) } }
+            if s.sees_life() { shelves.push(LIFE_H) }
+            Page { hero: s.hero_h(), head: if s.open_list() is .None { 0.0 } else if s.on_artist() { POPULAR_H } else { HEAD }, row_h: s.row_height(), rows: s.row_count(), shelves }
         }
     }
 }
@@ -213,12 +267,12 @@ pub fn State.tiles(s: State) -> u64 { if s.inner_w() > 860.0 { 4 } else if s.inn
 pub fn State.off(s: State) -> f32 { s.scroll.get_cloned(s.place.key()) ?? 0.0 }
 pub fn State.most(s: State) -> f32 { std.f32.max(s.page().height() - s.main_h(), 0.0) }
 /// How far a list has to be rolled for its name and the columns' titles to stick at the top.
-pub const STICKS: f32 = HERO - TOP_H - NAME_H
-pub fn State.sticks(s: State) -> bool { s.off() > STICKS && s.open_list() is .Some(_) }
+pub fn State.sticks_at(s: State) -> f32 { s.hero_h() - TOP_H - NAME_H }
+pub fn State.sticks(s: State) -> bool { s.off() > s.sticks_at() && s.open_list() is .Some(_) }
 /// Down to where something lies over the page's rows.
 pub fn State.over_h(s: State) -> f32 { if s.sticks() { TOP_H + NAME_H + (if s.titles_stick() { HEAD } else { 0.0 }) } else { TOP_H } }
 /// The columns' titles go with their songs: over an artist's albums they would mean nothing.
-pub fn State.titles_stick(s: State) -> bool { s.sticks() && s.page().top_of_row(s.row_count()) - s.off() > TOP_H + NAME_H + HEAD }
+pub fn State.titles_stick(s: State) -> bool { s.sticks() && !s.on_artist() && s.page().top_of_row(s.row_count()) - s.off() > TOP_H + NAME_H + HEAD }
 
 pub fn State.side_most(s: State) -> f32 {
     let c = s.side_cells()

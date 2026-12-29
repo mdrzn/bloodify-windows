@@ -92,25 +92,60 @@ fn words_button(mut v: ui.View<Msg>, key: str, text: str, st: ui.Style, move msg
     v.button_box(key, text, .Hug, px(h), v.style(ui.Style { hover_color: .Some(ink(0xffffff)), bg: .Some(ui.Color.clear()), pad: ui.Insets.zero(), text_align: .Some(.Left), ..st }), msg)
 }
 
+/// The artists of a song, each leading to its page. The words are drawn as one line, so nothing moves when the links come;
+/// over each name lies a button without words, and a line under it while the pointer is there. `room` 0 fills what there is.
+fn artists(mut v: ui.View<Msg>, key: str, song: Song, st: ui.Style, room: f32) {
+    let names: Vec<str> = if song.by_uris.len() == 1 { [song.by.clone()] } else { [x.clone() for x in song.by.split(", ")] }
+    let w = if room > 0.0 { px(std.f32.min(wide(mut v, song.by, st), room)) } else { ui.Sizing.Fill }
+    if song.by_uris.is_empty() || names.len() != song.by_uris.len() {
+        line(mut v, key, song.by, w, st)
+        return
+    }
+    let h = std.f32.ceil(st.font.size_pt * 1.42)
+    v.stack(key, ui.Box { w, h: px(h), style: v.style(ui.Style { clip_children: true }) }) { v =>
+        line(mut v, "t", song.by, .Fill, st)
+        v.row("links", ui.Box { h: px(h) }) { v =>
+            let comma = v.measure_text(", ", st.font)
+            for i in 0..names.len() {
+                if i > 0 { v.spacer("s$i", px(comma), px(1.0)) }
+                let id = v.id_at("n", i)
+                let hot = v.hover_within(id)
+                let long = v.measure_text(names[i], st.font)
+                v.stack_at("n", i, ui.Box { w: px(long), h: px(h) }) { v =>
+                    unseen(mut v, "b", names[i], ui.Style { bg: .Some(ui.Color.clear()) }, .Go(.List(song.by_uris[i].clone())))
+                    if hot { v.col("u", ui.Box { h: .Fill, justify: .End }) { v =>
+                        v.decorative()
+                        v.rect("l", ui.Box { h: px(1.0), style: v.style(ui.Style { bg: .Some(ink(TEXT)) }) })
+                    } }
+                }
+            }
+        }
+    }
+}
+
 fn draw_parts(mut v: ui.View<Msg>, look: Look, s: State, side: f32) {
     v.row("parts", ui.Box { h: .Fill, align: .Center, pad: ui.Insets { left: 0.0, top: 12.0, right: 0.0, bottom: 0.0 } }) { v =>
         v.row("now", ui.Box { w: px(side), gap: if s.mods.wave { 8.0 } else { 14.0 }, align: .Center, pad: ui.Insets { left: if s.mods.wave { 10.0 } else { 16.0 }, top: 0.0, right: 12.0, bottom: 0.0 } }) { v =>
             if s.song_now() is .Some(song) {
-                cover(mut v, look, "c", song.cover, song.album, if s.mods.wave { 46.0 } else { 56.0 }, 6.0)
+                let art_size: f32 = if s.mods.wave { 46.0 } else { 56.0 }
+                v.stack("art", ui.Box { w: px(art_size), h: px(art_size) }) { v =>
+                    v.on_click(.Act(.Album))
+                    cover(mut v, look, "c", song.cover, song.album, art_size, 6.0)
+                }
                 if s.mods.wave && s.w < 640.0 { return }
                 v.col("w", ui.Box { w: .Hug, max_w: std.f32.max(side - if s.mods.wave { if s.w >= 1080.0 { 120.0 } else { 76.0 } } else if s.slim() { 134.0 } else { 190.0 }, 60.0) }) { v =>
                     words_button(mut v, "t", song.name, type_of(16.0, MEDIUM, TEXT), .Act(.Album))
                     if s.play.loading && s.play.waited >= WAIT_LONG && !song.uri.starts_with("file:") {
                         line(mut v, "b", if s.play.waited < 12 { "Waiting for Spotify…" } else { "Still waiting for Spotify…" }, .Hug, type_of(14.0, REGULAR, DIM))
                     } else if s.play.trouble.is_empty() {
-                        words_button(mut v, "b", song.by, type_of(14.0, REGULAR, DIM), .Act(.Artist))
+                        artists(mut v, "b", song, type_of(14.0, REGULAR, DIM), std.f32.max(side - if s.slim() { 134.0 } else { 190.0 }, 60.0))
                     } else {
                         line(mut v, "b", s.play.trouble, .Hug, type_of(14.0, REGULAR, s.skin().bright))
                     }
                 }
                 let on = if s.play.song is .Some(n) { s.lib.liked.contains(n) } else { false }
                 if !s.mods.wave || s.w >= 1080.0 { heart(mut v, look, s, "like", on, 36.0, 20.0, .LikeNow) }
-                if !s.slim() && !s.mods.wave { icon(mut v, s.way(), "add", "plus.circle", "Add to playlist", 36.0, 19.0, DIM, .Adder { songs: [s.play.song ?? 0], x: side - 60.0, y: s.h - BAR_H }) }
+                if !s.slim() && !s.mods.wave { plus(mut v, look, s, "add", "Add to playlist", 36.0, 20.0, .Adder { songs: [s.play.song ?? 0], x: side - 60.0, y: s.h - BAR_H }) }
             } else {
                 line(mut v, "none", "Nothing plays yet", .Fill, type_of(14.5, REGULAR, FAINT))
             }

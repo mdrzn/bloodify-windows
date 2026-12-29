@@ -296,6 +296,13 @@ pub fn Library.fresh(mut l: Library, move list: List) {
 }
 
 /// More rows of a list that comes in parts.
+/// One shelf of a page, with more in it.
+pub fn Library.shelved(mut l: Library, uri: str, shelf: Shelf) {
+    let list = (try l.there.get(uri)).ok() ?? return
+    for x in mut list.shelves { if x.name == shelf.name { x.cards = shelf.cards.clone() } }
+    l.fresh(list)
+}
+
 pub fn Library.more(mut l: Library, uri: str, rows: Vec<Row>) {
     let base = (try l.there.get(uri)).ok() ?? (try l.lists.get(uri)).ok() ?? return
     for r in rows { base.rows.push(r.clone()) }

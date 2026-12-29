@@ -20,7 +20,7 @@ pub struct Browse {
     pub kind: Kind = .All
     pub whose: Whose = .Anyone
     pub by: By = .Recents
-    pub shape: Shape = .Compact
+    pub shape: Shape = .List
     pub text: str = ""
     /// Folders that are open.
     pub open: Set<str> = Set.new()

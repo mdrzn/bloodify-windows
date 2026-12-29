@@ -14,7 +14,7 @@ fn load_cover(mut sh: ui.Window, mut look: Look, url: str, path: str) needs { ui
     } catch { _ => std.sys.Stdio.eprintln("no $path") }
 }
 
-fn shot(mut sh: ui.Window, mut look: Look, s: State, path: str) needs { ui.WindowHost, std.sys.Stdio } {
+fn shot(mut sh: ui.Window, mut look: Look, s: State, path: str) needs { std.sys.Fs, ui.WindowHost, std.sys.Stdio } {
     let w = ui.Scene.open<Msg>(256, s.w, s.h)
     let st = s.clone()
     // A few frames, for what is measured first and what springs.
@@ -33,6 +33,13 @@ fn shot(mut sh: ui.Window, mut look: Look, s: State, path: str) needs { ui.Windo
         any = true
         let id = sh.upload_image(draw_sign(x.url, x.side), x.side.to_u64(), x.side.to_u64())
         look.covers.put(x.clone(), id, 0, [])
+    } else if x.wide() {
+        let got = try { image.decode(std.sys.Fs.read("app/bloodify/pretend/covers/${x.url.replace("pretend:", "")}.jpg") ?? [], image.Caps.default())? } catch { _ => continue }
+        if (try pic_of(move got, x)).ok() is .Some(p) {
+            any = true
+            let id = sh.upload_image(p.pixels, p.side.to_u64(), p.tall.to_u64())
+            look.covers.put(x.clone(), id, tint_of(p.tokens), p.tokens, p.tall.to_f32() / p.side.to_f32())
+        }
     } }
     if any { return shot(mut sh, mut look, s, path) }
     if !sh.screenshot(path) { std.sys.Stdio.eprintln("no picture: $path") }
@@ -59,7 +66,7 @@ fn shots() -> u8 needs { ui.WindowHost, std.sys.Env, std.sys.Fs, std.sys.Stdio }
             load_cover(mut sh, mut look, "pretend:c$n", "app/bloodify/pretend/covers/c$n.jpg")
         }
         let base = pretend_state()
-        let pics: Vec<str> = ["home", "playlist", "liked", "album", "artist", "search", "lyrics", "queue", "eq", "menu", "palette", "add", "drag", "dialog", "stage", "stage-words", "stage-look", "welcome", "no-entry", "guest", "search-none", "search-before", "no-list", "bright", "mosaic", "paused", "adder", "songmenu", "tip", "lib-all", "lib-custom", "lib-list", "lib-large", "lib-small", "lib-menu", "covers-only", "wide", "wide-now", "settings", "small", "scripts", "scrolled", "scrolling", "scrolled-narrow", "scrolled-panel", "scrolled-artist", "tint-light", "tint-grey", "folded", "solo-1", "solo-2", "solo-3", "solo-4", "solo-5", "solo-6", "solo-7", "solo-8", "halt-account", "halt-now", "halt-slow"]
+        let pics: Vec<str> = ["home", "playlist", "liked", "album", "artist", "artist-wide", "artist-five", "artist-low", "row", "artist-foot", "artist-life", "liked-by", "shelf", "keys", "credits", "search", "search-albums", "search-songs", "lyrics", "queue", "eq", "menu", "palette", "add", "drag", "dialog", "stage", "stage-words", "stage-look", "welcome", "no-entry", "guest", "search-none", "search-before", "no-list", "bright", "mosaic", "paused", "adder", "songmenu", "tip", "lib-all", "lib-custom", "lib-list", "lib-large", "lib-small", "lib-menu", "covers-only", "wide", "wide-now", "settings", "small", "scripts", "scrolled", "scrolling", "scrolled-narrow", "scrolled-panel", "scrolled-artist", "tint-light", "tint-grey", "folded", "solo-1", "solo-2", "solo-3", "solo-4", "solo-5", "solo-6", "halt-early", "early-page", "halt-account", "halt-now", "halt-slow"]
         for name in only { if name.starts_with("tip:") { pics.push(name.clone()) } }
         for name in pics {
             if !only.is_empty() && !only.contains(name) { continue }
@@ -117,7 +124,7 @@ priv fn screen_of(mut s: State, name: str) {
         "scrolled" | "scrolling" | "scrolled-narrow" | "scrolled-panel" | "scrolled-artist" => {
             let uri = if name == "scrolled-artist" { "spotify:artist:p2" } else { "spotify:playlist:p0" }
             s.place = .List(uri.clone())
-            s.scroll.insert(uri, if name == "scrolling" { STICKS + 22.0 } else { 520.0 })
+            s.scroll.insert(uri, if name == "scrolling" { s.sticks_at() + 22.0 } else { 520.0 })
             if name == "scrolled-panel" { s.right = .Queue }
             if name == "scrolled-narrow" { s.w = 960.0 }
         }
@@ -127,10 +134,18 @@ priv fn screen_of(mut s: State, name: str) {
             s.scroll.insert(uri, 40.0)
         }
         "folded" => s.side_small = true
-        "solo-1" | "solo-2" | "solo-3" | "solo-4" | "solo-5" | "solo-6" | "solo-7" | "solo-8" => {
-            let states: [SoloState; 8] = [.Off, .NeedsKey, .BadKey, .Fetching { done: 9_300_000, total: 16_000_000 }, .Unpaired, .Ready, .Ready, .Failed(soloist.Trouble.message(.Denied))]
+        "solo-1" | "solo-2" | "solo-3" | "solo-4" | "solo-5" | "solo-6" => {
+            let states: [SoloState; 6] = [.NeedsKey, .NeedsKey, .Fetching { done: 9_300_000, total: 16_000_000 }, .Unpaired, .Ready, .Failed(soloist.Trouble.message(.Denied))]
             let i = name.byte(5).to_u64() - 49
-            s.solo = SoloView { open: true, begun: i > 0, state: states[i].clone(), settled: if i == 6 { .Yes } else { .Unknown } }
+            s.solo = SoloView { open: true, begun: true, state: states[i].clone(), text: if i == 1 { "spak_0123456789abcdefghijkl" } else { "" }, found: i == 1 }
+        }
+        "halt-early" => {
+            s.play.on = false
+            s.halt = .Some(Halt { refused: .Account, early: true })
+        }
+        "early-page" => {
+            s.place = .List("spotify:artist:none")
+            s.early = .Some(List { uri: "spotify:artist:none", name: "Night Swimmers", cover: s.home[0].cards[1].cover.clone() })
         }
         "halt-account" | "halt-now" | "halt-slow" => {
             s.play.on = false
@@ -147,11 +162,41 @@ priv fn screen_of(mut s: State, name: str) {
             s.scroll.insert(LIKED.clone(), 700.0)
         }
         "album" => s.place = .List("spotify:album:p2")
-        "artist" => s.place = .List("spotify:artist:p2")
-        "search" => {
+        "artist" => s.go(.List("spotify:artist:p2"))
+        "artist-five" => {
+            s.go(.List("spotify:artist:p2"))
+            if s.lib.list("spotify:artist:p2") is .Some(l) {
+                let rows = l.rows.clone()
+                rows.push(Row { song: 77, mark: "six" })
+                s.lib.fresh(List { rows, ..l.to_owned() })
+            }
+            s.scroll.insert("spotify:artist:p2", 330.0)
+        }
+        "artist-wide" => {
+            s.go(.List("spotify:artist:p2"))
+            if s.lib.list("spotify:artist:p2") is .Some(l) { s.lib.fresh(List { banner: "pretend:banner", ..l.to_owned() }) }
+        }
+        "row" => {
+            s.go(.List("spotify:playlist:p0"))
+            s.lit = .Some(1)
+        }
+        "artist-foot" | "artist-life" => {
+            s.go(.List("spotify:artist:p2"))
+            s.scroll.insert("spotify:artist:p2", s.most())
+            if name == "artist-life" { s.dialog = .Some(.Life) }
+        }
+        "artist-low" => {
+            s.go(.List("spotify:artist:p2"))
+            s.scroll.insert("spotify:artist:p2", 500.0)
+        }
+        "liked-by" => s.go(.List("bloodify:liked:spotify:artist:p2"))
+        "shelf" => s.place = .Shelf { of: "spotify:artist:p2", name: "Albums" }
+        "search" | "search-albums" | "search-songs" => {
             s.place = .Search
             s.query = "night"
-            s.found = Found { text: "night", songs: [0, 5, 44, 35, 132], shelves: [Shelf { name: "Artists", cards: pretend_home()[2].cards.clone() }, Shelf { name: "Albums", cards: pretend_albums(18, 8) }] }
+            s.found = Found { text: "night", songs: [0, 5, 44, 35, 132], shelves: [Shelf { name: "Artists", cards: pretend_home()[2].cards.clone() }, Shelf { name: "Albums", cards: pretend_albums(18, 18) }, Shelf { name: "Playlists", cards: pretend_home()[0].cards.clone() }, Shelf { name: "Podcasts", cards: pretend_albums(3, 6) }] }
+            s.find_only = if name == "search-albums" { "Albums" } else if name == "search-songs" { "Songs" } else { "" }
+            s.found.coming = name == "search-songs"
         }
         "lyrics" => {
             s.place = .List("spotify:playlist:p0")
@@ -224,6 +269,13 @@ priv fn screen_of(mut s: State, name: str) {
             s.place = .List("spotify:playlist:p0")
             s.drag = .Some(Drag { songs: [1, 2], label: "2 songs", x: 128.0, y: 372.0, live: true })
         }
+        "credits" => {
+            s.dialog = .Some(.Credits)
+            let who: str = "spotify:artist:p1"
+            s.credits = CreditsView { uri: "x", song: "Bohemian Rhapsody - Remastered 2011", lines: [CreditLine { head: true, name: "Artist", roles: "", uri: "" }, CreditLine { head: false, name: "Queen", roles: "Main Artist", uri: who.clone() }, CreditLine { head: true, name: "Composition and lyrics", roles: "", uri: "" }, CreditLine { head: false, name: "Freddie Mercury", roles: "Composer, Lyricist", uri: who.clone() },
+                CreditLine { head: true, name: "Production & Engineering", roles: "", uri: "" }, CreditLine { head: false, name: "Roy Thomas Baker", roles: "Producer", uri: who.clone() }, CreditLine { head: false, name: "Kris Fredriksson", roles: "Engineer, Mixing Engineer", uri: "" }, CreditLine { head: false, name: "Bob Ludwig", roles: "Mastering Engineer", uri: "" }, CreditLine { head: true, name: "Performers", roles: "", uri: "" }, CreditLine { head: false, name: "John Deacon", roles: "Bass Guitar", uri: who.clone() }, CreditLine { head: false, name: "Brian May", roles: "Background Vocal, Electric Guitar", uri: who.clone() }] }
+        }
+        "keys" => s.dialog = .Some(.Keys)
         "dialog" => s.dialog = .Some(.Words { list: "spotify:playlist:p0", name: "late night, red light", about: "windows down, volume up" })
         "stage" => s.stage = true
         "stage-words" => {

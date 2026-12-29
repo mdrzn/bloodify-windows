@@ -190,6 +190,79 @@ pub fn Session.show(mut s: Session, uri: Uri) -> Podcast needs { World } fails {
     fail .NotFound { what: "that show" }
 }
 
+/// Someone who had a part in a song, and which.
+pub struct Credit { pub group: str, pub name: str, pub roles: Vec<str>, pub uri: str = "" }
+pub struct Credits { pub people: Vec<Credit> = [], pub sources: Vec<str> = [] }
+
+/// Who made a song: its artists, writers, producers, and who played what, as far as the label told Spotify.
+pub fn Session.credits(mut s: Session, song: Uri) -> Credits needs { World } fails { Error } {
+    let v = graph(mut s, "queryTrackCreditsGroupedModal", "{\"trackUri\":\"$song\",\"contributorsLimit\":100,\"contributorsOffset\":0}", "reading credits")?
+    read_credits(v)
+}
+fn read_credits(v: std.json.Value) -> Credits {
+    let at = "data/trackUnion/creditsTrait"
+    let out = Credits {}
+    for i in 0..count_at(v, "$at/contributors/items") {
+        let one = "$at/contributors/items/$i"
+        let c = Credit { group: text_at(v, "$one/roleGroup/name"), name: text_at(v, "$one/name"), roles: [text_at(v, "$one/role")], uri: text_at(v, "$one/uri") }
+        if c.name.is_empty() { continue }
+        // The same person twice in a group is one line with both.
+        if out.people.find_index({ x => x.name == c.name && x.group == c.group }) is .Some(k) { out.people[k].roles.push(c.roles[0].clone()) } else { out.people.push(c) }
+    }
+    for i in 0..count_at(v, "$at/sources/items") { out.sources.push(text_at(v, "$at/sources/items/$i/name")) }
+    out
+}
+
+/// What Spotify's web player shows of an artist besides their songs. All of it is empty when it asks in a new way.
+@derive(Eq)
+pub struct Overview {
+    /// The wide picture on top of the page; "" when they have none.
+    pub banner: str = ""
+    pub listeners: u64 = 0
+    /// Their life in plain text, a line for each paragraph.
+    pub bio: str = ""
+}
+
+pub fn Session.overview(mut s: Session, artist: Uri) -> Overview needs { World } {
+    let v = try { graph(mut s, "queryArtistOverview", "{\"uri\":\"$artist\",\"locale\":\"\",\"includePrerelease\":false,\"preReleaseV2\":false}", "reading about an artist")? } catch { e => {
+        Journal.note("nothing about the artist: ${e.message()}")
+        return Overview {}
+    } }
+    read_overview(v)
+}
+fn read_overview(v: std.json.Value) -> Overview {
+    let out = Overview { listeners: number_at(v, "data/artistUnion/stats/monthlyListeners"), bio: plain(text_at(v, "data/artistUnion/profile/biography/text")) }
+    let wide: u32 = 0
+    for at in ["data/artistUnion/headerImage/data/sources", "data/artistUnion/visuals/headerImage/sources"] {
+        for c in pictures_at(v, at) { if out.banner.is_empty() || c.width > wide {
+            out.banner = c.url.clone()
+            wide = c.width
+        } }
+    }
+    out
+}
+
+/// HTML without its marks: `<br>` and the end of a paragraph are the end of a line.
+fn plain(html: str) -> str {
+    let out = ""
+    let parts = html.split("<")
+    for i in 0..parts.len() {
+        let part = parts[i]
+        if i == 0 {
+            out = part.clone()
+            continue
+        }
+        let end = part.find(">") ?? continue
+        let mark = std.text.lower(part[0..end])
+        if mark.starts_with("br") || mark == "/p" { out = "$out\n" }
+        out = "$out${part[end + 1..part.len()]}"
+    }
+    for (a, b) in [("&quot;", "\""), ("&#39;", "'"), ("&#x27;", "'"), ("&#34;", "\""), ("&apos;", "'"), ("&nbsp;", " "), ("&lt;", "<"), ("&gt;", ">"), ("&amp;", "&")] { out = out.replace(a, b) }
+    let lines: Vec<str> = []
+    for l in out.replace("\r", "\n").split("\n") { if !l.trim().is_empty() { lines.push(l.trim().clone()) } }
+    std.text.join(lines, "\n")
+}
+
 /// Artists whose listeners hear this one too. Spotify's record of the artist names them; when it does not, a named
 /// query does; and when that is not known any more, they are the ones on this artist's radio.
 pub fn Session.related(mut s: Session, artist: Uri) -> Vec<Card> needs { World } fails { Error } {

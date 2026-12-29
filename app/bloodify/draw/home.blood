@@ -58,6 +58,11 @@ fn draw_ask(mut v: ui.View<Msg>, s: State) {
         v.row("field", ui.Box { h: .Fill, gap: 4.0, align: .Center, pad: ui.Insets { left: 14.0, top: 0.0, right: 6.0, bottom: 0.0 }, style: v.style(ui.Style { corners: .Capsule, bg: .Some(ink(0x000000, 0.42)), border_w: 1.0, border: .Some(white(if s.asking || here { 0.26 } else if hot { 0.16 } else { 0.05 })) }) }) { v =>
             if here && s.found.busy { spinner(mut v, "w", 20.0, ink(s.skin().accent)) } else { symbol(mut v, s.way(), "i", "magnifyingglass", 20.0, 14.0, 2, ink(DIM)) }
             v.field("q", "Search", q, ui.FieldSpec { h: px(34.0), style: v.style(ui.Style { bg: .Some(ui.Color.clear()), border_w: 0.0, color: .Some(ink(TEXT)), caret_ink: .Some(ink(s.skin().bright)), pad: in_field(6.0, 34.0, 15.5), font: ui.Font.sized(15.5, MEDIUM) }) }) { move t => .Query(t) }
+            if s.asking {
+                v.on_key(.Down, ui.Mods {}, .AskedMove(true))
+                v.on_key(.Up, ui.Mods {}, .AskedMove(false))
+                v.on_key(.Enter, ui.Mods {}, .AskedPick)
+            }
             if !q.is_empty() { icon(mut v, s.way(), "x", "xmark.circle.fill", "Clear", 28.0, 13.0, FAINT, .Query("")) } else if !s.asking && s.ask_w() > 200.0 {
                 word(mut v, "k", s.key_here("⌘L"), type_of(13.0, MEDIUM, 0xa3989a))
                 v.spacer("e", px(8.0), px(1.0))
@@ -85,7 +90,7 @@ fn draw_asked(mut v: ui.View<Msg>, s: State) {
             v.row("t", ui.Box { h: px(26.0), pad: ui.Insets.xy(10.0, 0.0) }) { v => line(mut v, "t", "Searched before", .Fill, type_of(13.0, MEDIUM, FAINT)) }
             for i in 0..s.searches.len() {
                 let t = s.searches[i]
-                v.row_ix(i, ui.Box { h: px(40.0), gap: 12.0, align: .Center, pad: ui.Insets.xy(10.0, 0.0), style: v.style(ui.Style { radius: 8.0, bg: .Some(ui.Color.clear()), hover_bg: .Some(white(0.07)) }) }) { v =>
+                v.row_ix(i, ui.Box { h: px(40.0), gap: 12.0, align: .Center, pad: ui.Insets.xy(10.0, 0.0), style: v.style(ui.Style { radius: 8.0, bg: .Some(if s.asked == .Some(i) { white(0.09) } else { ui.Color.clear() }), hover_bg: .Some(white(0.07)) }) }) { v =>
                     v.on_click(.SearchFor(t.clone()))
                     symbol(mut v, s.way(), "i", "clock.arrow.circlepath", 20.0, 13.0, 1, ink(FAINT))
                     line(mut v, "t", t, .Fill, type_of(15.0, REGULAR, TEXT))
@@ -96,7 +101,15 @@ fn draw_asked(mut v: ui.View<Msg>, s: State) {
 }
 
 fn draw_search_head(mut v: ui.View<Msg>, s: State) {
-    if s.found.trouble.is_empty() { return }
+    if s.found.trouble.is_empty() {
+        if s.found.songs.is_empty() && s.found.shelves.is_empty() { return }
+        v.row("kinds", ui.Box { h: .Fill, gap: 8.0, align: .Start, pad: ui.Insets { left: 32.0, top: TOP_H + 8.0, right: 32.0, bottom: 0.0 }, style: v.style(ui.Style { clip_children: true }) }) { v =>
+            chip(mut v, "all", "All", s.find_only.is_empty(), .FindOnly(""))
+            if !s.found.songs.is_empty() { chip(mut v, "songs", "Songs", s.find_only == "Songs", .FindOnly("Songs")) }
+            for x in s.found.shelves { chip(mut v, x.name, x.name, s.find_only == x.name, .FindOnly(x.name.clone())) }
+        }
+        return
+    }
     v.col("h", ui.Box { h: .Fill, pad: ui.Insets { left: 32.0, top: PAGE_TOP, right: 32.0, bottom: 0.0 } }) { v => nothing(mut v, s.way(), "none", "magnifyingglass", s.found.trouble) { _v => {} } }
 }
 
@@ -174,8 +187,7 @@ fn draw_settings(mut v: ui.View<Msg>, look: Look, s: State) {
         gap(mut v, "g1", 18.0)
         line(mut v, "keys", "Keys", .Fill, type_of(16.5, HALF, TEXT))
         gap(mut v, "g2", 8.0)
-        let all = [("Ctrl+M", "Toggle the floating mini player"), ("Ctrl+Shift+M", "Hide in the notification area"), ("F11", "Full screen"), ("V", "The visualizer, and back"), ("⌘ +  ⌘ −  ⌘ 0", "Larger, smaller, as it was"), ("Space", "Play and pause"), ("⌘ ←  ⌘ →", "The song before, the next song"), ("← →", "5 seconds back, 5 on"), ("⌘ ↑  ⌘ ↓", "Louder, quieter"), ("⌘ K", "Every command, every playlist"), ("⌘ L", "Search"), ("⌘ F", "Find in this list, or search"), ("L  Q  E", "Lyrics, queue, equalizer"), ("S  R  M", "Shuffle, repeat, mute"), ("A", "Add the song to a playlist"), ("⌘ Z", "Undo")]
-        let keys = [(s.key_here(k), t.clone()) for (k, t) in all if !s.key_here(k).is_empty()]
+        let keys = all_keys(s)
         for i in 0..keys.len() {
             v.row_at("key", i, ui.Box { h: px(30.0), gap: 16.0, align: .Center }) { v =>
                 line(mut v, "k", keys[i].0, px(130.0), type_of(14.5, HALF, TEXT))
@@ -183,4 +195,16 @@ fn draw_settings(mut v: ui.View<Msg>, look: Look, s: State) {
             }
         }
     }
+}
+
+/// Every key and what it does, as Settings and the sheet of keys write them.
+fn all_keys(s: State) -> Vec<(str, str)> {
+    let all: Vec<(str, str)> = [("V", "The visualizer, and back"), ("⌘ +  ⌘ −  ⌘ 0", "Larger, smaller, as it was"), ("Space", "Play and pause"), ("⌘ ←  ⌘ →", "The song before, the next song"), ("← →", "5 seconds back, 5 on"), ("⌘ ↑  ⌘ ↓", "Louder, quieter"), ("⌘ K", "Every command, every playlist"), ("⌘ L", "Search"), ("⌘ [  ⌘ ]", "Back, forward"), ("⌘ F", "Find in this list, or search"), ("L  Q  E", "Lyrics, queue, equalizer"), ("S  R  M", "Shuffle, repeat, mute"), ("A", "Add the song to a playlist"), ("⌘ Z", "Undo"), ("?", "All keys")]
+    if std.os.target_os() == 2 && !s.in_panel {
+        all.push(("Ctrl+M", "Mini player"))
+        all.push(("Ctrl+Shift+M", "Hide in the tray"))
+        all.push(("F11", "Full screen"))
+        all.push(("Ctrl+,", "Settings"))
+    }
+    [(s.key_here(k), t.clone()) for (k, t) in all if !s.key_here(k).is_empty()]
 }

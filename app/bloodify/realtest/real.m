@@ -437,6 +437,12 @@ void brt_save(const uint8_t *path, uint64_t n) {
     }
 }
 // Another device changes the list: the pretended Spotify waits for this file.
+void brt_copied(const uint8_t *s, uint64_t n) {
+    NSPasteboard *b = [NSPasteboard pasteboardWithName:@"bloodify-test"];
+    [b clearContents];
+    [b setString:[[NSString alloc] initWithBytes:s length:n encoding:NSUTF8StringEncoding] forType:NSPasteboardTypeString];
+    [NSNotificationCenter.defaultCenter postNotificationName:NSApplicationDidBecomeActiveNotification object:NSApp];
+}
 void brt_elsewhere(void) { const char *p = getenv("FAKE_GO"); if (p) { FILE *f = fopen(p, "w"); if (f) fclose(f); } }
 
 // 0 move, 1 left down, 2 left up, 3 left drag, 4 right down, 5 right up; x and y from the window's top left, in points.

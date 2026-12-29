@@ -14,7 +14,7 @@ pub const MOSAIC: str = "mosaic:"
 pub fn mosaic(urls: Vec<str>) -> str { if urls.is_empty() { "" } else if urls.len() < 4 { urls[0].clone() } else { "$MOSAIC${std.text.join(urls.slice(0, 4), "|")}" } }
 /// The addresses in a picture's address: one, or a mosaic's four.
 pub fn parts(url: str) -> Vec<str> { if url.starts_with(MOSAIC) { url.replace(MOSAIC, "").split("|") } else { [url.clone()] } }
-priv fn first(url: str) -> str { if url.starts_with(MOSAIC) { parts(url)[0].clone() } else { url.clone() } }
+pub fn first_of(url: str) -> str { if url.starts_with(MOSAIC) { parts(url)[0].clone() } else { url.clone() } }
 
 pub struct Cover {
     pub image: ui.ImageId
@@ -23,11 +23,17 @@ pub struct Cover {
     pub tokens: Vec<shader.Setting> = []
     /// The frame it was last drawn in.
     priv used: std.cell.Cell<u64>
+    /// Its height to its width.
+    pub tall: f32 = 1.0
 }
 
 @derive(Eq, Hash)
 pub struct Want { pub url: str, pub side: u32 }
-pub fn Want.big(w: Want) -> bool { w.side > 110 }
+pub fn Want.big(w: Want) -> bool { w.side > 110 && !w.wide() }
+/// An artist's wide picture, so many pixels wide. One stays in memory: that is 4 MB.
+const WIDE: u32 = 1600
+pub fn Want.wide(w: Want) -> bool { w.side == WIDE }
+priv fn Want.kind(w: Want) -> u64 { if w.wide() { 2 } else if w.big() { 1 } else { 0 } }
 
 pub linear struct Covers {
     priv all: Map<Want, Cover>
@@ -67,6 +73,18 @@ pub fn Covers.get(c: Covers, url: str, big: bool) -> ui.ImageId {
     if !c.asked.contains(key) { c.wanted.with { mut w => if !w.contains(key) { w.push(key.clone()) } } }
     if c.all.get_view(Want { url: url.clone(), side: c.side(!big) }) is .Some(x) { return x.image }
     ui.ImageId.none()
+}
+
+/// An artist's wide picture.
+pub fn Covers.wide(c: Covers, url: str) -> Option<view Cover> from { c } {
+    if !url.starts_with("https://") && !url.starts_with("pretend:") { return .None }
+    let key = Want { url: url.clone(), side: WIDE }
+    if c.all.get_view(key) is .Some(x) {
+        x.used.set(c.frame)
+        return .Some(x)
+    }
+    if !c.asked.contains(key) { c.wanted.with { mut w => if !w.contains(key) { w.push(key.clone()) } } }
+    .None
 }
 
 /// What to draw for a playlist: the mosaic `url`, or the one before it as long as a part of the new one isn't here.
@@ -115,12 +133,12 @@ pub fn Covers.sign(c: Covers, url: str, side: u32) -> ui.ImageId {
 pub fn Covers.has(c: Covers, w: Want) -> bool { c.all.contains(w) }
 
 pub fn Covers.tint(c: Covers, url: str) -> Option<u32> {
-    for big in [true, false] { if c.all.get_view(Want { url: first(url), side: c.side(big) }) is .Some(x) { return .Some(x.tint) } }
+    for big in [true, false] { if c.all.get_view(Want { url: first_of(url), side: c.side(big) }) is .Some(x) { return .Some(x.tint) } }
     .None
 }
 
 pub fn Covers.tokens(c: Covers, url: str) -> Vec<shader.Setting> {
-    for big in [true, false] { if c.all.get_view(Want { url: first(url), side: c.side(big) }) is .Some(x) { return x.tokens.clone() } }
+    for big in [true, false] { if c.all.get_view(Want { url: first_of(url), side: c.side(big) }) is .Some(x) { return x.tokens.clone() } }
     []
 }
 
@@ -133,11 +151,11 @@ pub fn Covers.take_wanted(mut c: Covers) -> Vec<Want> {
 }
 
 /// A picture has come.
-pub fn Covers.put(mut c: Covers, move key: Want, image: ui.ImageId, tint: u32, move tokens: Vec<shader.Setting>) {
+pub fn Covers.put(mut c: Covers, move key: Want, image: ui.ImageId, tint: u32, move tokens: Vec<shader.Setting>, tall: f32 = 1.0) {
     let _ = c.asked.remove(key)
     c.rev += 1
     c.came = c.frame
-    c.all.insert(key, Cover { image, tint, tokens, used: std.cell.Cell.new(c.frame) })
+    c.all.insert(key, Cover { image, tint, tokens, used: std.cell.Cell.new(c.frame), tall })
 }
 
 /// Those that have to go, one or two a frame: the ones not drawn for longest. Parts of the window that are replayed ask for
@@ -145,19 +163,19 @@ pub fn Covers.put(mut c: Covers, move key: Want, image: ui.ImageId, tint: u32, m
 pub fn Covers.trim(mut c: Covers) -> Vec<ui.ImageId> {
     let gone: Vec<ui.ImageId> = []
     if c.came == 0 || c.frame < c.came + 3 { return gone }
-    for big in [false, true] {
+    for kind in 0u64..3 {
         let have: u64 = 0
         let oldest: u64 = std.u64.MAX
         let who: Option<Want> = .None
         for k in c.all.keys_view() {
-            if k.big() != big { continue }
+            if k.kind() != kind { continue }
             have += 1
             if c.all.get_view(k) is .Some(x) && x.used.get() < oldest {
                 oldest = x.used.get()
                 who = .Some(k.clone())
             }
         }
-        if have > (if big { BIG_MOST } else { SMALL_MOST }) && oldest < c.came && who is .Some(k) { if c.all.remove(k) is .Some(x) { gone.push(x.image) } }
+        if have > [SMALL_MOST, BIG_MOST, 1][kind] && oldest < c.came && who is .Some(k) { if c.all.remove(k) is .Some(x) { gone.push(x.image) } }
     }
     if gone.is_empty() { c.came = 0 }
     gone

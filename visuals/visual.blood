@@ -17,6 +17,7 @@ pub struct Visual {
     priv msl: str
     priv sounds: Vec<u64>
     priv blurs: bool
+    priv keeps: bool
     priv crisp: bool
 }
 
@@ -178,7 +179,7 @@ pub fn Visual.read(source: str) -> Visual fails { Problem } {
     wgsl.push(WGSL_AFTER)
     msl = msl.replace("  float pad0;\n};\nstatic_assert(sizeof(Frame) == 32, \"\");\n", MSL_FRAME)
     msl.push(msl_entry(msl))
-    Visual { shader: move made, wgsl, msl, sounds, blurs: source.contains("glow("), crisp: source.contains("// @crisp") }
+    Visual { shader: move made, wgsl, msl, sounds, blurs: source.contains("glow("), keeps: source.contains("glow(") || source.contains("last("), crisp: source.contains("// @crisp") }
 }
 
 /// The most work one pixel may ask for, loops counted once: words of the program that run, by a rough count. Loops are
@@ -389,6 +390,8 @@ pub fn Visual.pack(v: Visual, given: [shader.Setting], tokens: [shader.Setting],
 
 /// Whether it calls `glow`.
 pub fn Visual.blurs(v: Visual) -> bool { v.blurs }
+/// Whether it looks at its last picture, blurred or not.
+pub fn Visual.keeps(v: Visual) -> bool { v.keeps }
 /// Made of thin lines (`// @crisp` in its file): drawn with fewer pixels than the screen has it would look broken. Where time
 /// is short it gets fewer pictures a second instead.
 pub fn Visual.crisp(v: Visual) -> bool { v.crisp }

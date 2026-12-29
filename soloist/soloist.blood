@@ -143,7 +143,8 @@ pub fn Soloist.take_key(mut s: Soloist, text: str) -> bool needs { World } fails
     provide { librespot.Vault.Mac(s.config.entry.clone(), s.config.testing) } { try { librespot.Vault.save(std.bytes.of_str(key))? } catch { _ => fail .Keychain } }
     s.doubt = false
     if s.state != .Off {
-        s.stop()
+        // A download that runs already goes on.
+        if s.child is .Some(_) { s.stop() }
         s.start()
     }
     true
@@ -246,6 +247,16 @@ priv fn run(mut s: Soloist) needs { World } {
     } }
     let .Some(k) = key else {
         become(mut s, .NeedsKey)
+        // The program can come while the person gets the key.
+        if s.day == 0 { s.day = check("${s.config.folder}/program", !s.config.testing) ?? 0 }
+        if s.day < today() && s.fetch is .None { look_for_build(mut s, true) }
+        return
+    }
+    if s.day < today() && std.mem.replace(mut s.fetch, .None) is .Some(f) {
+        // It has begun already: now it is waited for.
+        let done = f.packed.len()
+        s.fetch = .Some(Fetch { h: f.h, packed: f.packed.clone(), quiet: false })
+        become(mut s, .Fetching { done, total: 0 })
         return
     }
     if s.day == 0 { s.day = check("${s.config.folder}/program", !s.config.testing) ?? 0 }

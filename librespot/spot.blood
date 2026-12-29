@@ -12,6 +12,7 @@ priv const HELP: str = """
       spot track SONG                what Spotify knows about a song or an episode
       spot get SONG [-o FILE]        save a song as an Ogg Vorbis file
       spot lyrics SONG               its words, with their times
+      spot credits SONG              who wrote, played and produced it
 
       spot playlists                 the playlists in your library
       spot playlist PLAYLIST         the songs of a playlist, numbered
@@ -184,6 +185,7 @@ priv fn obey(o: Order, move config: librespot.Config) needs { librespot.World, s
         "selftest" => if o.words.len() > 1 || (o.words.len() == 1 && !is_one(["rename", "reading", "library", "folder"], o.words[0])) { fail Usage { why: "`selftest` takes nothing, or one of rename, reading, library, folder" } },
         "status" | "liked" | "playlists" | "home" => none(o)?,
         "album" => one_of(o, .Album)?,
+        "credits" => { let _ = one(o, "song")? },
         "artist" => one_of(o, .Artist)?,
         "show" => one_of(o, .Show)?,
         "radio" => { let _ = one(o, "thing")? },
@@ -372,10 +374,27 @@ priv fn browse(o: Order, mut s: librespot.Session) -> bool needs { librespot.Wor
             say("${a.name}, by ${std.text.join(a.artists, ", ")}: ${a.kind}, ${a.date}, ${a.label}")?
             songs_of(mut s, a.songs)?
         },
+
+        "credits" => {
+            let c = s.credits(librespot.Uri.parse(o.words[0])?)?
+            let group = ""
+            for x in c.people {
+                if x.group != group {
+                    group = x.group.clone()
+                    say(group)?
+                }
+                say("  ${x.name}: ${std.text.join(x.roles, ", ")}")?
+            }
+            if !c.sources.is_empty() { say("From ${std.text.join(c.sources, ", ")}")? }
+        },
         "artist" => {
             let u = librespot.Uri.parse(o.words[0])?
             let a = s.artist(u)?
             say(a.name)?
+            let o = s.overview(u)
+            if !o.banner.is_empty() { say("Its picture: ${o.banner}")? }
+            say("${o.listeners} monthly listeners")?
+            say(o.bio)?
             songs_of(mut s, a.popular)?
             shelf("Albums", s.cards(a.albums)?, 100)?
             shelf("Singles and EPs", s.cards(a.singles)?, 20)?

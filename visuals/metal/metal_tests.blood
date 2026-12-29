@@ -135,3 +135,26 @@ test "what is too slow is refused, not drawn" {
         assert s.count == 0
     }
 }
+
+test "a new size keeps what was drawn" {
+    provide { Mtl } {
+        for blurred in ["last(uv)", "glow(uv, 0.01)"] {
+            let v = visuals.Visual.read("fn shade(uv: vec2f, px: vec2f) -> vec4f { return vec4f(0.0, 0.0, 0.0, $blurred.a + 0.1) + vec4f($blurred.a, 0.0, 0.0, 0.0); }")?
+            let ear = visuals.Ear.new()
+            let s = Stage.open(v, 64, 36)?
+            defer Stage.close(move s)
+            // An odd and an even number of pictures before it.
+            for size in [(100u64, 56u64), (50, 28)] {
+                for _ in 0u64..3 { let _ = s.draw(ear, v.pack([], [], ear.signals())?, 0.0, .None)? }
+                s.resize(size.0, size.1)?
+            }
+            let _ = s.draw(ear, v.pack([], [], ear.signals())?, 0.0, .None)?
+            let out: Vec<u8> = []
+            s.pixels(mut out)
+            assert out.len() == 50 * 28 * 4
+            // Six pictures of 0.1 each before this one.
+            let red = out[(14 * 50 + 25) * 4 + 2]
+            assert red > 150 && red < 156
+        }
+    }
+}

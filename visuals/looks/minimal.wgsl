@@ -1,6 +1,6 @@
 // @shader name("Minimal")
 // @crisp
-// @about("The dot goes round once in four beats, small and pale until it has found them. The sphere is the last two seconds of sound, lows in the middle. When a new part of the song begins, the dot floods the page with its colour, and it stays until the next.")
+// @about("The dot goes round once in four beats, small and pale until it has found them. The sphere is the last two seconds of sound, lows in the middle, and each line rides up it. When a new part of the song begins, the dot floods the page with its colour, and it stays until the next.")
 struct Params {
   // @color default(var(--cover-dark, #f1ece2)) label("Paper")
   paper: vec3f,
@@ -82,23 +82,29 @@ fn shade(uv: vec2f, px: vec2f) -> vec4f {
 
   // The lines, front to back; what lies behind a hill is hidden.
   var ink_ = 0.0;
+  // How much of what lies behind still shows: a hill hides it softly along its line, so that no step is seen there.
+  var shows = 1.0;
   let n = floor(params.lines);
   let gap = 2.0 * round / n;
   let reach = 0.17 * params.height;
-  let first = max(floor((p.y - reach + round) / gap - 0.5), 0.0);
+  // Every line is one moment of the sound. It keeps its shape and rides up the sphere, and the next one follows it.
+  let each = 2.4 / n;
+  let on = fract(sound.clock / each);
+  let first = max(floor((p.y - reach + round) / gap - on), 0.0);
   let last_ = min(ceil((p.y + pen * 3.0 + round) / gap), n - 1.0);
   let soft = dot_ * 0.75;
   let step_ = pen + soft * 1.5;
   // Beside the sphere there is nothing to look for.
   let ends = select(last_, -1.0, open == 0.0 && abs(p.x) > round * 1.03);
   for (var i = first; i <= ends; i += 1.0) {
-    let y0 = -round + (i + 0.5) * gap;
+    let up = (i + on) / n;
+    let y0 = -round + up * 2.0 * round;
     let half_ = mix(sqrt(max(round * round - y0 * y0, 0.0)), wide * 1.1, open);
     let x = p.x / half_;
     if (abs(x) > 1.02) { continue; }
     // The newest is in front, at the bottom.
-    let ago = i / n * 1.9;
-    let tall = reach * (1.0 - 0.45 * i / n) * min(half_ / round, 1.0);
+    let ago = up * 2.4;
+    let tall = reach * (1.0 - 0.45 * up) * min(half_ / round, 1.0);
     let above = p.y - y0;
     // Even its highest hill would be under here.
     let lies = max(1.0 - x * x, 0.0001);
@@ -106,7 +112,7 @@ fn shade(uv: vec2f, px: vec2f) -> vec4f {
     if (above > tall * fall + pen * 3.0) { continue; }
     let here = hill(x, lies, fall, ago);
     let away = above - tall * here.x;
-    let hides = above > -gap * 0.5 && tall * here.x > gap * 0.4;
+    let hides = smoothstep(-gap * 0.5 - dot_, -gap * 0.5 + dot_, above) * smoothstep(gap * 0.3, gap * 0.5, tall * here.x);
     // The nearest point of the curve, not the one straight below, so that a steep side is as thick as a flat one: it can
     // only lie in the two short pieces beside this place, and a look at them is only worth it where the curve comes near.
     let steep = tall * here.y / half_;
@@ -119,11 +125,11 @@ fn shade(uv: vec2f, px: vec2f) -> vec4f {
     }
     if (d < pen + soft) {
       let end = smoothstep(1.0 + dot_, 1.0 - 2.0 * dot_ / max(half_, 0.05), abs(x));
-      ink_ = max(ink_, smoothstep(pen + soft, pen - soft, d) * end * (0.55 + 0.45 * (1.0 - i / n)));
-    } else if (away < 0.0 && hides) {
-      // Under this line, and over its foot: it hides what is behind.
-      break;
+      ink_ = max(ink_, smoothstep(pen + soft, pen - soft, d) * end * (1.0 - 0.45 * up) * min(min(up, 1.0 - up) * n, 1.0) * shows);
     }
+    // Under this line, and over its foot: it hides what is behind.
+    shows *= 1.0 - hides * smoothstep(-soft, soft, select(d, -d, away > 0.0));
+    if (shows < 0.01) { break; }
   }
 
   // One hairline around it with sixteen marks, and the dot, which steps from beat to beat.

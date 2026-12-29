@@ -2,9 +2,21 @@
 
 [**Download the Windows x64 preview (3.41 MiB)**](https://github.com/mdrzn/bloodify-windows/releases/download/v0.1.0-preview.4/Bloodify-Windows-0.1.0-preview.4-x64.zip) · [Release notes and checksum](https://github.com/mdrzn/bloodify-windows/releases/tag/v0.1.0-preview.4) · [Original Mac app](https://github.com/awesamarth/bloodify)
 
-This is an independent Windows port of [Samarth’s Bloodify](https://github.com/awesamarth/bloodify/tree/6ea7aed1316502c939a04c16e67d385d08872a8b), a Spotify player written in [Blood](https://github.com/anomalyco/blood). The interface runs on Direct3D 12 and DirectWrite. Audio goes to your Windows output device through WASAPI.
+This is an independent Windows port of [Samarth’s Bloodify](https://github.com/awesamarth/bloodify/tree/cbca4f549961171485ee5fec2ccff5d5eca50275), a Spotify player written in [Blood](https://github.com/anomalyco/blood). The interface runs on Direct3D 12 and DirectWrite. Audio goes to your Windows output device through WASAPI.
 
 ![Bloodify on Windows showing Liked Songs, the playback bar and Now Playing](docs/windows-library.png)
+
+### Changes in this source branch
+
+The download above is still Preview 4. This branch includes changes from [Bloodify 0.2.4](https://github.com/awesamarth/bloodify/releases/tag/v0.2.4) and the [follow-up fix for busy waiting](https://github.com/awesamarth/bloodify/commit/cbca4f549961171485ee5fec2ccff5d5eca50275).
+
+Use **Ctrl+L** and type to search. Filter by songs, artists, albums, playlists or podcasts. Open an artist for monthly listeners, a biography and your liked tracks when available. The track menu includes credits. Press **?** for shortcuts.
+
+Shuffle is remembered separately for each playlist, album or artist. In a playlist with shuffle off, Previous goes up one row. The optional waveform can keep reading from local cache while the regular player now retains less cached audio in memory.
+
+#### Switching Windows builds
+
+Both this port and the upstream Windows beta use `%LOCALAPPDATA%\Bloodify`. Close both apps and back up the directory before switching. Each version can overwrite settings and queue data saved by the other. Keep the backup private because it contains sign-in data.
 
 ## Getting started
 
